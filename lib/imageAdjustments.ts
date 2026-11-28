@@ -29,6 +29,13 @@ export type ImageAdjustments = {
   /** 0–100, 0 = off. Unsharp mask done on the graphics chip, on the
    *  panorama's own pixels (PanoramaViewer), so it costs no frame-rate. */
   sharpness: number;
+  /** 0–100, 0 = off. Low-light lift: brightens only the dark areas of the
+   *  panorama (shaded corners, dim machinery) on the graphics chip, before
+   *  contrast is applied, so bright areas are not pushed into white. */
+  shadows: number;
+  /** 0–100, 0 = off. Eases the brightest areas back so lifting shadows or
+   *  raising exposure doesn't burn out windows and lamps. */
+  highlights: number;
   /** 0–100. Darkened edges via radial gradient overlay. */
   vignette: number;
   /** Optional graduated colour wash (e.g. warm the sky, cool the floor). */
@@ -46,6 +53,8 @@ export const DEFAULT_ADJUSTMENTS: ImageAdjustments = {
   tint: 0,
   blur: 0,
   sharpness: 0,
+  shadows: 0,
+  highlights: 0,
   vignette: 0,
   gradientEnabled: false,
   gradientColor: "#000000",
@@ -73,6 +82,8 @@ export function hasAdjustments(a: ImageAdjustments): boolean {
     a.tint !== 0 ||
     a.blur !== 0 ||
     a.sharpness !== 0 ||
+    a.shadows !== 0 ||
+    a.highlights !== 0 ||
     a.vignette !== 0 ||
     a.gradientEnabled
   );
@@ -203,6 +214,11 @@ export const PRESETS: AdjustmentPreset[] = [
     key: "soft",
     label: "Soft",
     values: { exposure: 1.1, contrast: 0.9, saturation: 0.95 },
+  },
+  {
+    key: "lowlight",
+    label: "Low light",
+    values: { shadows: 60, highlights: 20 },
   },
   {
     key: "clean",

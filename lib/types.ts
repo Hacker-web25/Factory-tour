@@ -1,3 +1,5 @@
+import type { CompanyText } from "@/lib/headerFonts";
+
 export type Visibility = "private" | "unlisted" | "public";
 
 /** Which animation the public viewer plays when switching between scenes.
@@ -56,6 +58,9 @@ export type Tour = {
   menu_position: MenuPosition;
   menu_size: number;      // px, size of the icon button
   menu_opacity: number;   // 0..1, resting opacity when the menu is closed
+  /** 0.2..0.95, how solid the open menu panel's frosted-glass fill is
+   *  (lower = more see-through). Null = the standard look. */
+  menu_panel_opacity?: number | null;
   /** Thumbnail size in the scene-index menu / pinned rail.
    *  "sm" = 40px, "md" = 60px, "lg" = 84px. Text scales with it. */
   menu_thumb_size?: "sm" | "md" | "lg";
@@ -70,6 +75,9 @@ export type Tour = {
   /** Company logo size in the presenter's header strip, as a % of the
    *  default height. 100 = 30px, 50 = 15px, 200 = 60px. Null = 100. */
   company_logo_size_pct?: number | null;
+  /** Optional line of text beside the company logo (a name or slogan) with
+   *  its font, weight, style, size and colour. See lib/headerFonts.ts. */
+  company_logo_text?: CompanyText | null;
 
   /** Nadir patch — circular image at the south pole of every scene. */
   nadir_image_path: string | null;

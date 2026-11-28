@@ -152,6 +152,40 @@ export default function EditSceneTab({
           format={(v) => `${Math.round((v - 1) * 100)}`}
           onChange={(v) => patch({ contrast: v })}
         />
+        {scene.is_flat ? (
+          <div className="text-[10.5px] text-neutral-500 leading-snug">
+            Low-light lift and Recover brights work on 360 scenes. Use Exposure
+            and Contrast for a flat photo.
+          </div>
+        ) : (
+          <>
+            <Slider
+              label="Low-light lift"
+              value={adj.shadows}
+              min={0}
+              max={100}
+              step={1}
+              neutral={0}
+              format={(v) => `${Math.round(v)}`}
+              onChange={(v) => patch({ shadows: v })}
+            />
+            <Slider
+              label="Recover brights"
+              value={adj.highlights}
+              min={0}
+              max={100}
+              step={1}
+              neutral={0}
+              format={(v) => `${Math.round(v)}`}
+              onChange={(v) => patch({ highlights: v })}
+            />
+            <div className="text-[10.5px] text-neutral-500 leading-snug">
+              Low-light lift brightens only the dim parts of the scene, so you can
+              raise Contrast without the bright areas burning out. Recover brights
+              eases windows and lamps back.
+            </div>
+          </>
+        )}
       </Section>
 
       {/* Detail */}
