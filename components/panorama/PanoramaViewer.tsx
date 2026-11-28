@@ -45,6 +45,10 @@ type Props = {
   previewImageUrl?: string | null;
   /** Internal: 0–100 sharpening, from the scene's adjustments. */
   sharpness?: number;
+  /** Internal: 0–100 low-light lift, from the scene's adjustments. */
+  shadows?: number;
+  /** Internal: 0–100 bright-area recovery, from the scene's adjustments. */
+  highlights?: number;
   hotspots: Hotspot[];
   editable?: boolean;
   /** Tour-wide hotspot micro-interaction flags (breathing, hover magnify,
@@ -216,7 +220,12 @@ export default function PanoramaViewer({
           // to protect the frame-rate, then restores it when things settle.
           performance={{ min: 0.5 }}
         >
-          <Scene {...props} sharpness={adj.sharpness} />
+          <Scene
+            {...props}
+            sharpness={adj.sharpness}
+            shadows={adj.shadows}
+            highlights={adj.highlights}
+          />
         </Canvas>
       </div>
       {/* Grading overlay layers — sit above the canvas, blended.
@@ -232,6 +241,8 @@ function Scene({
   imageUrl,
   previewImageUrl = null,
   sharpness = 0,
+  shadows = 0,
+  highlights = 0,
   hotspots,
   editable,
   hotspotFx,
@@ -381,12 +392,26 @@ function Scene({
     }
   }, [rawTexture, hideStitching]);
   // The panorama's material: a plain MeshBasicMaterial whose texture read
-  // is patched with an optional unsharp mask (the scene's "Sharpness").
-  // It works on the panorama's own pixels on the GPU: each pixel's
-  // brightness minus a soft average of its eight neighbours, added back in
-  // proportion. Zero cost at 0; eight extra texture reads per pixel when on.
+  // is patched with two optional, GPU-side touch-ups:
+  //  - "Sharpness": an unsharp mask on the panorama's own pixels (each
+  //    pixel's brightness minus a soft average of its eight neighbours,
+  //    added back in proportion; eight extra reads per pixel when on).
+  //  - "Low-light lift" / "Recover brights": a local tone adjustment done
+  //    in linear light, before the CSS contrast/exposure filters. How dark
+  //    a region is comes from a blurred copy of the picture (a coarse level
+  //    of the texture's own mip chain: one extra read), so only genuinely
+  //    dim areas are lifted, by a brightness gain that is capped so that
+  //    nothing is pushed past white. Raising contrast afterwards therefore
+  //    no longer burns out the bright parts of the scene.
+  // Both cost nothing at 0.
   const sharpUniforms = useMemo(
-    () => ({ uSharpen: { value: 0 }, uTexel: { value: new THREE.Vector2(1 / 4096, 1 / 2048) } }),
+    () => ({
+      uSharpen: { value: 0 },
+      uTexel: { value: new THREE.Vector2(1 / 4096, 1 / 2048) },
+      uShadows: { value: 0 },
+      uHighlights: { value: 0 },
+      uLod: { value: 6.5 },
+    }),
     []
   );
   const panoMaterial = useMemo(() => {
@@ -394,8 +419,11 @@ function Scene({
     m.onBeforeCompile = (shader) => {
       shader.uniforms.uSharpen = sharpUniforms.uSharpen;
       shader.uniforms.uTexel = sharpUniforms.uTexel;
+      shader.uniforms.uShadows = sharpUniforms.uShadows;
+      shader.uniforms.uHighlights = sharpUniforms.uHighlights;
+      shader.uniforms.uLod = sharpUniforms.uLod;
       shader.fragmentShader =
-        "uniform float uSharpen;\nuniform vec2 uTexel;\n" +
+        "uniform float uSharpen;\nuniform vec2 uTexel;\nuniform float uShadows;\nuniform float uHighlights;\nuniform float uLod;\n" +
         shader.fragmentShader.replace(
           "#include <map_fragment>",
           `#ifdef USE_MAP
@@ -411,6 +439,30 @@ function Scene({
     float detail = dot( sampledDiffuseColor.rgb - soft, vec3( 0.2126, 0.7152, 0.0722 ) );
     sampledDiffuseColor.rgb = clamp( sampledDiffuseColor.rgb + detail * uSharpen, 0.0, 1.0 );
   }
+  if ( uShadows > 0.0 || uHighlights > 0.0 ) {
+    vec3 lc = sampledDiffuseColor.rgb;
+    const vec3 lumaW = vec3( 0.2126, 0.7152, 0.0722 );
+    float lp = dot( lc, lumaW );
+    // Blurred brightness of the surrounding region (about 8 degrees wide).
+    float ll = dot( textureLod( map, vMapUv, uLod ).rgb, lumaW );
+    // How dark this spot is, judged mostly by its surroundings so that a
+    // dark detail inside a bright area is not lifted into a grey patch.
+    float g = pow( max( mix( lp, ll, 0.65 ), 1e-5 ), 0.4545 );
+    float gp = pow( max( lp, 1e-5 ), 0.4545 );
+    if ( uShadows > 0.0 ) {
+      float dim = 1.0 - smoothstep( 0.10, 0.58, g );
+      // True blacks (and their sensor noise) are left alone.
+      float toe = smoothstep( 0.012, 0.10, gp );
+      float gain = 1.0 + uShadows * 8.0 * pow( dim, 1.2 ) * toe;
+      // Never push a colour channel beyond white.
+      gain = max( 1.0, min( gain, 1.0 / max( max( lc.r, max( lc.g, lc.b ) ), 1e-4 ) ) );
+      lc *= gain;
+    }
+    if ( uHighlights > 0.0 ) {
+      lc *= 1.0 - uHighlights * 0.5 * smoothstep( 0.55, 0.97, g );
+    }
+    sampledDiffuseColor.rgb = lc;
+  }
   diffuseColor *= sampledDiffuseColor;
 #endif`
         );
@@ -422,9 +474,16 @@ function Scene({
   if (texture && panoMaterial.map !== texture) panoMaterial.map = texture;
   useEffect(() => {
     sharpUniforms.uSharpen.value = (Math.max(0, Math.min(100, sharpness)) / 100) * 3;
+    sharpUniforms.uShadows.value = Math.max(0, Math.min(100, shadows)) / 100;
+    sharpUniforms.uHighlights.value = Math.max(0, Math.min(100, highlights)) / 100;
     const img = texture?.image as { width?: number; height?: number } | undefined;
-    if (img?.width && img?.height) sharpUniforms.uTexel.value.set(1 / img.width, 1 / img.height);
-  }, [sharpness, texture, sharpUniforms]);
+    if (img?.width && img?.height) {
+      sharpUniforms.uTexel.value.set(1 / img.width, 1 / img.height);
+      // The same angular size whatever the picture's resolution: a 4096 px
+      // wide panorama uses mip level 6.5 (~90 px blocks, about 8 degrees).
+      sharpUniforms.uLod.value = Math.max(0, Math.log2(img.width) - 5.5);
+    }
+  }, [sharpness, shadows, highlights, texture, sharpUniforms]);
   useEffect(() => () => panoMaterial.dispose(), [panoMaterial]);
 
   // The seam-blended copy is a texture of its own: free it when replaced.

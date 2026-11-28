@@ -29,6 +29,13 @@ import {
 } from "@/lib/hotspotCard";
 import IconPicker from "./IconPicker";
 import EditSceneTab from "./EditSceneTab";
+import HeaderBrandSettings from "./HeaderBrandSettings";
+import {
+  DEFAULT_MENU_PANEL_ALPHA,
+  MENU_PANEL_ALPHA_MAX,
+  MENU_PANEL_ALPHA_MIN,
+  menuPanelAlpha,
+} from "@/lib/menuGlass";
 import AudioTab from "./AudioTab";
 import type { ImageAdjustments } from "@/lib/imageAdjustments";
 import BeautifyModal from "@/components/BeautifyModal";
@@ -2396,6 +2403,7 @@ function MenuSettings({
   const position = tour.menu_position ?? "top-left";
   const size = tour.menu_size ?? 44;
   const opacity = tour.menu_opacity ?? 0.75;
+  const panelFill = menuPanelAlpha(tour.menu_panel_opacity);
   const patch = onPatch;
 
   return (
@@ -2479,6 +2487,44 @@ function MenuSettings({
           </div>
 
           <div>
+            <div className="flex items-center gap-3">
+              <div className="text-xs text-neutral-400 w-14 leading-tight">
+                Panel glass
+              </div>
+              <input
+                type="range"
+                min={Math.round(MENU_PANEL_ALPHA_MIN * 100)}
+                max={Math.round(MENU_PANEL_ALPHA_MAX * 100)}
+                step={1}
+                value={Math.round(panelFill * 100)}
+                onChange={(e) =>
+                  patch({ menu_panel_opacity: parseInt(e.target.value) / 100 })
+                }
+                className="flex-1"
+              />
+              <div className="text-xs text-cyan-400 w-10 text-right">
+                {Math.round(panelFill * 100)}%
+              </div>
+            </div>
+            <div className="text-[10.5px] text-neutral-500 mt-1 flex items-center justify-between gap-2">
+              <span>
+                How solid the open menu is. Lower = more see-through; names
+                stay readable.
+              </span>
+              {tour.menu_panel_opacity != null && (
+                <button
+                  type="button"
+                  onClick={() => patch({ menu_panel_opacity: null })}
+                  className="shrink-0 text-accent hover:underline"
+                  title={`Back to the standard ${Math.round(DEFAULT_MENU_PANEL_ALPHA * 100)}%`}
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div>
             <div className="text-[10.5px] uppercase tracking-wider text-neutral-400 mb-1">
               Thumbnail size (rail)
             </div>
@@ -2503,9 +2549,10 @@ function MenuSettings({
           </div>
 
           <div className="text-[11px] text-neutral-500">
-            Menu shows an icon in the chosen corner on every scene. Click to
-            expand a floating list — or use the pin button in the panel to
-            dock it as a full-height rail with descriptions.
+            Menu shows an icon in the chosen corner on every scene. Hover it
+            (or tap on a phone) to open a floating list. The pin button docks
+            it as a full-height rail with descriptions and tucks the bottom
+            scene strip away, since the rail lists every scene.
           </div>
         </>
       )}
@@ -2561,8 +2608,8 @@ function TopStripSettings({
         <>
           <div className="text-[11px] text-neutral-500">
             Translucent bar across the top of the presenter view carrying
-            the VPV logo on the left, your company logo in the middle, and
-            the tour title on the right.
+            the VPV logo on the left, your company logo and text in the
+            middle, and the tour title on the right.
           </div>
           <div>
             <div className="text-[10.5px] uppercase tracking-wider text-neutral-400 mb-1.5">
@@ -2609,10 +2656,15 @@ function TopStripSettings({
               )}
             </div>
             <div className="text-[10.5px] text-neutral-500 mt-1.5">
-              Transparent PNG works best. Height auto-scales to match the VPV
-              logo.
+              Transparent PNG works best. The bar grows taller to fit a bigger
+              logo, so size it as large as you like.
             </div>
           </div>
+          <HeaderBrandSettings
+            tour={tour}
+            logoUrl={logoUrl}
+            onPatch={onPatch}
+          />
         </>
       )}
     </div>

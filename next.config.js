@@ -255,6 +255,14 @@ const nextConfig = {
           { key: "Cache-Control", value: "public, max-age=604800, stale-while-revalidate=86400" },
         ],
       },
+      // The header-strip fonts (public/fonts/header). File names never change, so a
+      // month in the browser plus a day of stale-while-revalidate is plenty.
+      {
+        source: "/fonts/header/:file",
+        headers: [
+          { key: "Cache-Control", value: "public, max-age=2592000, stale-while-revalidate=86400" },
+        ],
+      },
       // Beautify's OpenCV / ONNX Runtime copies (scripts/copy-beautify-vendor.mjs).
       // The folder name carries a version, so a year of caching is safe.
       {

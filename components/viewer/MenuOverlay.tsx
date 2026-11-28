@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { useT } from "@/lib/TranslationContext";
 import { countAreas, groupByUnit } from "@/lib/units";
+import { menuPanelAlpha } from "@/lib/menuGlass";
 
 type ThumbSize = "sm" | "md" | "lg";
 
@@ -33,11 +34,15 @@ export default function MenuOverlay({
   scenes,
   activeSceneId,
   onSelectScene,
+  onPinnedChange,
 }: {
   tour: Tour;
   scenes: Scene[];
   activeSceneId: string | null;
   onSelectScene: (id: string) => void;
+  /** Tells the player when the menu is docked as a rail, so it can hide the
+   *  bottom scene strip (the rail already lists every scene). */
+  onPinnedChange?: (pinned: boolean) => void;
 }) {
   const pinKey = `vpv-menu-pinned:${tour.id}`;
   const [pinned, setPinned] = useState<boolean>(() => {
@@ -57,16 +62,67 @@ export default function MenuOverlay({
   const [open, setOpen] = useState<boolean>(pinned);
   const wrapRef = useRef<HTMLDivElement>(null);
 
+  // Hover opens the menu on a mouse; a tap or a click opens it on touch.
+  //   - a short pause on the button opens it (so a mouse passing by does not),
+  //   - it closes a moment after the pointer leaves the button AND the panel
+  //     (the pause lets the pointer cross the gap between them),
+  //   - a click while it is hover-open keeps it open until clicked away.
+  const openedBy = useRef<"hover" | "click" | null>(null);
+  const hoverTimer = useRef<number | null>(null);
+  const clearHoverTimer = () => {
+    if (hoverTimer.current != null) window.clearTimeout(hoverTimer.current);
+    hoverTimer.current = null;
+  };
+  const canHover = () =>
+    typeof window !== "undefined" &&
+    !!window.matchMedia &&
+    window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+  const hoverEnterButton = () => {
+    if (pinned || !canHover()) return;
+    clearHoverTimer();
+    if (open) return;
+    hoverTimer.current = window.setTimeout(() => {
+      openedBy.current = "hover";
+      setOpen(true);
+    }, 90);
+  };
+  const hoverEnterPanel = () => {
+    if (!canHover()) return;
+    clearHoverTimer();
+  };
+  const hoverLeave = () => {
+    if (!canHover()) return;
+    clearHoverTimer();
+    if (openedBy.current !== "hover") return;
+    hoverTimer.current = window.setTimeout(() => {
+      openedBy.current = null;
+      setOpen(false);
+    }, 380);
+  };
+  useEffect(() => clearHoverTimer, []);
+  const closeMenu = () => {
+    clearHoverTimer();
+    openedBy.current = null;
+    setOpen(false);
+  };
+
   useEffect(() => {
     if (!open || pinned) return;
     function onDown(e: MouseEvent) {
-      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
+      if (!wrapRef.current?.contains(e.target as Node)) closeMenu();
     }
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
   }, [open, pinned]);
 
   const enabled = tour.menu_enabled;
+  // How solid the open panel's frosted glass is (the editor's "Panel glass").
+  const panelAlpha = menuPanelAlpha(tour.menu_panel_opacity);
+  const glassStyle = {
+    backgroundColor: `rgba(255,255,255,${panelAlpha})`,
+    backdropFilter: "blur(28px) saturate(1.6)",
+    WebkitBackdropFilter: "blur(28px) saturate(1.6)",
+  } as const;
   const size = Math.max(28, Math.min(120, tour.menu_size ?? 44));
   const opacity = Math.max(0.15, Math.min(1, tour.menu_opacity ?? 0.75));
   const pos = (tour.menu_position ?? "top-left") as MenuPosition;
@@ -92,17 +148,27 @@ export default function MenuOverlay({
     };
   }, [enabled, pinned, side, size, thumbSize]);
 
+  // Tell the player whether the rail is docked, so it can tuck the bottom strip away.
+  useEffect(() => {
+    onPinnedChange?.(enabled && pinned);
+    return () => onPinnedChange?.(false);
+  }, [enabled, pinned]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (!enabled) return null;
+
+  // In a tall header strip the button sits in the middle of the bar; in the
+  // standard 56px bar (or with no bar) it keeps its usual 16px from the top.
+  const buttonTop = `max(16px, calc((var(--vpv-top-strip-h, 0px) - ${size}px) / 2))`;
 
   return (
     <div ref={wrapRef} className="select-none">
       {/* --- PINNED: full-height vertical rail --- */}
       {pinned ? (
         <aside
-          className={`absolute top-0 bottom-0 z-31 flex flex-col bg-white/75 backdrop-blur-2xl border-white/60 shadow-[0_20px_60px_-20px_rgba(11,61,145,0.4)] ${
+          className={`absolute top-0 bottom-0 z-31 flex flex-col border-white/60 shadow-[0_20px_60px_-20px_rgba(11,61,145,0.4)] ${
             side === "left" ? "left-0 border-r" : "right-0 border-l"
           }`}
-          style={{ width: railWidth(thumbSize), zIndex: 31 }}
+          style={{ width: railWidth(thumbSize), zIndex: 31, ...glassStyle }}
         >
           <PanelHeader
             count={countAreas(scenes)}
@@ -115,7 +181,7 @@ export default function MenuOverlay({
           />
           <div className="flex-1 overflow-y-auto panel-scroll p-2">
             {scenes.length === 0 ? (
-              <div className="text-xs text-vpv-muted px-2 py-3">
+              <div className="text-xs text-[#1B2533] px-2 py-3">
                 No scenes yet.
               </div>
             ) : (
@@ -133,14 +199,29 @@ export default function MenuOverlay({
         <>
           {/* --- UNPINNED: corner chip + floating panel --- */}
           <button
-            onClick={() => setOpen((v) => !v)}
+            onClick={() => {
+              // A click on a menu that hover just opened keeps it open.
+              if (open && openedBy.current === "hover") {
+                clearHoverTimer();
+                openedBy.current = "click";
+                return;
+              }
+              if (open) closeMenu();
+              else {
+                openedBy.current = "click";
+                setOpen(true);
+              }
+            }}
+            onMouseEnter={hoverEnterButton}
+            onMouseLeave={hoverLeave}
             aria-label={open ? "Close scene index" : "Open scene index"}
+            aria-expanded={open}
             style={{
               position: "absolute",
               zIndex: 32,
               width: size,
               height: size,
-              ...(pos.startsWith("top") ? { top: 16 } : { bottom: 16 }),
+              ...(pos.startsWith("top") ? { top: buttonTop } : { bottom: 16 }),
               ...(pos.endsWith("left") ? { left: 16 } : { right: 16 }),
               opacity: open ? 1 : opacity,
               transition: "opacity 200ms ease, transform 200ms ease",
@@ -160,7 +241,7 @@ export default function MenuOverlay({
               width: 300,
               maxHeight: "70vh",
               ...(pos.startsWith("top")
-                ? { top: 16 + size + 8 }
+                ? { top: `calc(${buttonTop} + ${size + 8}px)` }
                 : { bottom: 16 + size + 8 }),
               ...(pos.endsWith("left") ? { left: 16 } : { right: 16 }),
               transformOrigin: transformOriginFor(pos),
@@ -169,21 +250,26 @@ export default function MenuOverlay({
               pointerEvents: open ? "auto" : "none",
               transition:
                 "transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease",
+              ...glassStyle,
             }}
-            className="rounded-2xl bg-white/75 backdrop-blur-2xl border border-white/60 shadow-[0_20px_60px_-20px_rgba(11,61,145,0.4)] overflow-hidden flex flex-col"
+            onMouseEnter={hoverEnterPanel}
+            onMouseLeave={hoverLeave}
+            className="rounded-2xl border border-white/60 shadow-[0_20px_60px_-20px_rgba(11,61,145,0.4)] overflow-hidden flex flex-col"
           >
             <PanelHeader
               count={countAreas(scenes)}
               pinned={false}
               onPinToggle={() => {
+                clearHoverTimer();
+                openedBy.current = "click";
                 setPinned(true);
                 setOpen(true);
               }}
-              onClose={() => setOpen(false)}
+              onClose={closeMenu}
             />
             <div className="flex-1 overflow-y-auto panel-scroll p-2">
               {scenes.length === 0 ? (
-                <div className="text-xs text-vpv-muted px-2 py-3">
+                <div className="text-xs text-[#1B2533] px-2 py-3">
                   No scenes yet.
                 </div>
               ) : (
@@ -194,7 +280,7 @@ export default function MenuOverlay({
                   showDescription={false}
                   onSelect={(id) => {
                     onSelectScene(id);
-                    setOpen(false);
+                    closeMenu();
                   }}
                 />
               )}
@@ -231,9 +317,9 @@ function PanelHeader({
 }) {
   return (
     <div className="flex items-center gap-1 px-3 py-2.5 border-b border-white/50">
-      <div className="text-[11px] uppercase tracking-wider text-vpv-muted font-semibold flex-1">
+      <div className="text-[11px] uppercase tracking-wider text-[#1B2533] font-semibold flex-1">
         Scenes{" "}
-        <span className="text-vpv-ink/50 ml-1 font-normal normal-case tracking-normal">
+        <span className="text-[#1B2533]/75 ml-1 font-normal normal-case tracking-normal">
           {count}
         </span>
       </div>
@@ -243,7 +329,7 @@ function PanelHeader({
         className={`w-7 h-7 grid place-items-center rounded-md transition-colors ${
           pinned
             ? "bg-vpv-blue text-white"
-            : "text-vpv-muted hover:text-vpv-navy hover:bg-vpv-tint/60"
+            : "text-[#1B2533] hover:text-vpv-navy hover:bg-vpv-tint/60"
         }`}
       >
         {pinned ? <PinOff size={13} /> : <Pin size={13} />}
@@ -252,7 +338,7 @@ function PanelHeader({
         <button
           onClick={onClose}
           title="Close"
-          className="w-7 h-7 grid place-items-center rounded-md text-vpv-muted hover:text-vpv-navy hover:bg-vpv-tint/60"
+          className="w-7 h-7 grid place-items-center rounded-md text-[#1B2533] hover:text-vpv-navy hover:bg-vpv-tint/60"
         >
           <X size={14} />
         </button>
@@ -300,7 +386,7 @@ function SceneList({
                     ? dividerActive
                       ? "bg-vpv-blue text-white"
                       : "bg-vpv-tint/60 text-vpv-navy hover:bg-vpv-tint"
-                    : "text-vpv-muted hover:text-vpv-navy"
+                    : "text-[#1B2533] hover:text-vpv-navy"
                 }`}
                 data-unit={divider ? "divider" : "folder"}
               >
@@ -320,9 +406,11 @@ function SceneList({
                   }`}
                 >
                   {!divider && <Folder size={12} className="shrink-0" />}
-                  <span className="truncate">{t(g.label as string)}</span>
+                  <span className="leading-snug" style={{ overflowWrap: "anywhere" }}>
+                    {t(g.label as string)}
+                  </span>
                 </button>
-                <span className={`pr-2 text-[10px] ${dividerActive ? "text-white/80" : "text-vpv-muted/70"}`}>
+                <span className={`pr-2 text-[10px] ${dividerActive ? "text-white/80" : "text-[#1B2533]/80"}`}>
                   {g.scenes.length}
                 </span>
               </div>
@@ -408,15 +496,21 @@ function SceneRow({
       )}
       <div className="min-w-0 flex-1">
         <div
-          className="truncate leading-tight"
-          style={{ fontSize: nameSize, fontWeight: active ? 600 : 500 }}
+          // A long name wraps onto the next line at a word boundary
+          // instead of being cut off with "…".
+          className="leading-snug"
+          style={{
+            fontSize: nameSize,
+            fontWeight: active ? 600 : 500,
+            overflowWrap: "anywhere",
+          }}
         >
           {t(s.name) || `Scene ${index + 1}`}
         </div>
         {showDescription && description && (
           <div
             className={`mt-0.5 line-clamp-2 leading-snug ${
-              active ? "text-white/85" : "text-vpv-muted"
+              active ? "text-white/85" : "text-[#1B2533]"
             }`}
             style={{ fontSize: descSize }}
           >

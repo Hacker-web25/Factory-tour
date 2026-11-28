@@ -40,6 +40,8 @@ import ViewerPill from "@/components/viewer/ViewerPill";
 import PremiumInfoCard from "@/components/viewer/PremiumInfoCard";
 import TitleChip from "@/components/viewer/TitleChip";
 import ViewerLogoBadge from "@/components/viewer/ViewerLogoBadge";
+import CompanyBrand from "@/components/viewer/CompanyBrand";
+import { normalizeCompanyText } from "@/lib/headerFonts";
 
 type Props = {
   tour: Tour;
@@ -232,6 +234,55 @@ function bcpForLang(code: string): string {
   };
   return map[code] ?? "en-IN";
 }
+
+/** Look and motion of the bottom scene strip's tiles. Plain CSS (not
+ *  Tailwind classes) because a tile has several things changing together on
+ *  hover, all on one easing curve: lift, shadow, border, the name's glass,
+ *  colour, and its unfolding. Only transform and opacity-like properties are
+ *  animated on the tile itself; hover styles apply to mouse pointers only
+ *  (a touch screen has no hover), and motion is off for people who ask
+ *  their device for reduced motion. */
+const STRIP_TILE_CSS = `
+.vpv-tile{
+  transition:transform 360ms cubic-bezier(.22,1,.36,1),box-shadow 360ms cubic-bezier(.22,1,.36,1),border-color 240ms ease;
+  will-change:transform;
+}
+.vpv-tile-name{
+  background-color:rgba(255,255,255,.55);
+  color:#0B3D91;
+  line-height:1.3;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  max-height:1.75em;
+  -webkit-backdrop-filter:blur(10px) saturate(1.3);backdrop-filter:blur(10px) saturate(1.3);
+  text-shadow:0 1px 2px rgba(255,255,255,.55);
+  transition:background-color 380ms cubic-bezier(.22,1,.36,1),color 260ms ease,max-height 380ms cubic-bezier(.22,1,.36,1),backdrop-filter 380ms ease,-webkit-backdrop-filter 380ms ease;
+}
+.vpv-tile-name.is-active{background-color:rgba(20,104,216,.72);color:#fff;text-shadow:none}
+@media (hover:hover) and (pointer:fine){
+  .vpv-tile:hover,.vpv-tile:focus-visible{
+    transform:translateY(-4px) scale(1.06);
+    z-index:2;
+    border-color:#1468D8;
+    box-shadow:0 14px 26px -12px rgba(20,104,216,.65);
+  }
+  .vpv-tile:hover .vpv-tile-name,.vpv-tile:focus-visible .vpv-tile-name{
+    display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
+    white-space:normal;overflow-wrap:anywhere;
+    max-height:3.05em;
+  }
+  .vpv-tile:hover .vpv-tile-name:not(.is-active),.vpv-tile:focus-visible .vpv-tile-name:not(.is-active){
+    background-color:rgba(255,255,255,.3);
+    color:#1468D8;
+    font-weight:600;
+    -webkit-backdrop-filter:blur(3px) saturate(1.5) brightness(1.2);backdrop-filter:blur(3px) saturate(1.5) brightness(1.2);
+    text-shadow:0 0 5px rgba(255,255,255,1),0 0 9px rgba(255,255,255,.85),0 1px 1px rgba(255,255,255,.9);
+  }
+}
+@media (prefers-reduced-motion:reduce){
+  .vpv-tile,.vpv-tile-name{transition:none}
+  .vpv-tile:hover,.vpv-tile:focus-visible{transform:none}
+}
+`;
 
 /**
  * Public entry — hosts the TranslationProvider so every child can
@@ -765,6 +816,28 @@ function TourPlayerInner({
   // Whether the bottom scene-thumbnail strip is hidden (toggled from the
   // pill). Kept per-tab; a fresh tab starts with the strip visible.
   const [stripHidden, setStripHidden] = useState(false);
+  // True while the scene menu is docked as a rail: it already lists every
+  // scene, so the bottom strip tucks away on its own (and comes back when
+  // the menu is unpinned). stripHidden is the pill's separate, manual hide.
+  const [menuPinned, setMenuPinned] = useState(false);
+  const stripGone = stripHidden || menuPinned;
+  // The header strip's real height, shared as --vpv-top-strip-h so the scene
+  // menu button can sit in the middle of a tall bar (see MenuOverlay).
+  const headerStripRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = headerStripRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const root = document.documentElement;
+    const publish = () =>
+      root.style.setProperty("--vpv-top-strip-h", `${Math.round(el.getBoundingClientRect().height)}px`);
+    publish();
+    const ro = new ResizeObserver(publish);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      root.style.removeProperty("--vpv-top-strip-h");
+    };
+  }, [tour.top_strip_enabled]);
   // Units folded up to their divider tile in the bottom strip (double-click a divider).
   const [foldedUnits, setFoldedUnits] = useState<Set<string>>(new Set());
   const toggleUnit = (key: string) =>
@@ -1440,7 +1513,13 @@ function TourPlayerInner({
             the editor's Photo tab. When off, we fall back to the discreet
             top-left logo pill + top-right title cluster (original layout). */}
         {tour.top_strip_enabled ? (
-          <div className="absolute top-0 left-0 right-0 z-30 h-14 flex items-center justify-between px-4 bg-white/25 backdrop-blur-xl border-b border-white/40 shadow-[0_6px_20px_-12px_rgba(11,61,145,0.35)]">
+          <div
+            ref={headerStripRef}
+            // The bar is as tall as its contents (never under 56px), so a big
+            // logo or a large line of text makes the bar taller instead of
+            // being squeezed to fit it.
+            className="absolute top-0 left-0 right-0 z-30 min-h-[56px] py-2 flex items-center justify-between gap-3 px-4 bg-white/25 backdrop-blur-xl border-b border-white/40 shadow-[0_6px_20px_-12px_rgba(11,61,145,0.35)]"
+          >
             {/* VPV logo — pushed right when the scene menu occupies the
                 top-left corner. --vpv-menu-left-inset is set by
                 MenuOverlay whenever the menu sits on the left; it
@@ -1451,32 +1530,23 @@ function TourPlayerInner({
                 transition: "padding-left 300ms cubic-bezier(0.16, 1, 0.3, 1)",
                 display: "flex",
                 alignItems: "center",
+                flexShrink: 0,
               }}
             >
               <ViewerLogoBadge height={36} />
             </div>
-            <div className="flex-1 grid place-items-center">
-              {tour.company_logo_path && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  // Company logos live in the "tours" bucket, not
-                  // "panoramas" — publicUrl() defaults to panoramas.
-                  src={publicUrlIn("tours", tour.company_logo_path)}
-                  alt="Company logo"
-                  draggable={false}
-                  style={{
-                    height: Math.max(
-                      12,
-                      Math.min(80, Math.round(30 * ((tour.company_logo_size_pct ?? 100) / 100)))
-                    ),
-                    width: "auto",
-                    maxWidth: "45vw",
-                    display: "block",
-                    filter: "drop-shadow(0 1px 3px rgba(255,255,255,0.6))",
-                    transition: "height 240ms cubic-bezier(0.16, 1, 0.3, 1)",
-                  }}
-                />
-              )}
+            <div className="flex-1 min-w-0 grid place-items-center">
+              <CompanyBrand
+                // Company logos live in the "tours" bucket, not
+                // "panoramas" — publicUrl() defaults to panoramas.
+                logoUrl={
+                  tour.company_logo_path
+                    ? publicUrlIn("tours", tour.company_logo_path)
+                    : null
+                }
+                logoPct={tour.company_logo_size_pct}
+                text={normalizeCompanyText(tour.company_logo_text)}
+              />
             </div>
             <div className="flex items-center gap-2">
               {recording && (
@@ -1549,7 +1619,7 @@ function TourPlayerInner({
               : null
           }
           stripVisibility={
-            !hideControls && scenes.length > 1
+            !hideControls && scenes.length > 1 && !menuPinned
               ? {
                   hidden: stripHidden,
                   onToggle: () => setStripHidden((v) => !v),
@@ -1583,6 +1653,7 @@ function TourPlayerInner({
           onSelectScene={(id: string) =>
             navigateTo(id, { cinematic: false })
           }
+          onPinnedChange={setMenuPinned}
         />
       </div>
 
@@ -1592,18 +1663,19 @@ function TourPlayerInner({
            inner rail gives a proper "slide down + settle" premium feel
            instead of a jarring cut. */
         <div
-          aria-hidden={stripHidden}
+          aria-hidden={stripGone}
           className="grid overflow-hidden"
           style={{
-            gridTemplateRows: stripHidden ? "0fr" : "1fr",
+            gridTemplateRows: stripGone ? "0fr" : "1fr",
             transition: "grid-template-rows 380ms cubic-bezier(0.22, 1, 0.36, 1)",
           }}
         >
           <div className="min-h-0 overflow-hidden">
+            <style>{STRIP_TILE_CSS}</style>
             <div
               style={{
-                transform: stripHidden ? "translateY(8px)" : "translateY(0)",
-                opacity: stripHidden ? 0 : 1,
+                transform: stripGone ? "translateY(8px)" : "translateY(0)",
+                opacity: stripGone ? 0 : 1,
                 transition:
                   "transform 380ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease",
               }}
@@ -1620,13 +1692,13 @@ function TourPlayerInner({
                   onDoubleClick={divider ? () => toggleUnit(dKey) : undefined}
                   aria-expanded={divider ? !isFolded : undefined}
                   data-divider={divider ? "true" : undefined}
-                  className={`shrink-0 w-24 h-14 rounded-lg overflow-hidden border-2 transition-all relative group ${
+                  className={`vpv-tile shrink-0 w-24 h-14 rounded-lg overflow-hidden border-2 relative group ${
                     activeSceneId === s.id
-                      ? "border-vpv-blue shadow-[0_6px_18px_-8px_rgba(20,104,216,0.6)]"
-                      : "border-vpv-line hover:border-vpv-blue/40"
+                      ? "is-active border-vpv-blue shadow-[0_6px_18px_-8px_rgba(20,104,216,0.6)]"
+                      : "border-vpv-line"
                   }`}
                   title={divider ? `${s.name}: double-click to ${isFolded ? "show" : "hide"} this unit's scenes` : s.name}
-                  tabIndex={stripHidden ? -1 : 0}
+                  tabIndex={stripGone ? -1 : 0}
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   {/* The small thumbnail when the scene has one; and only the
@@ -1638,16 +1710,16 @@ function TourPlayerInner({
                     alt={s.name}
                     className="w-full h-full object-cover"
                   />
-                  {/* Very translucent glass strip along the bottom carrying
-                      the scene name — always visible, subtle enough not to
-                      cover the thumbnail; brightens for the active scene. */}
+                  {/* Translucent glass strip along the bottom carrying the
+                      scene name. On hover (see the .vpv-tile rules above) the
+                      tile lifts, the glass clears so the picture shows
+                      through, the name turns blue and, if it was cut off,
+                      unfolds in full: the visitor can tell at a glance which
+                      scene the pointer is on. */}
                   <div
-                    className={`absolute inset-x-0 bottom-0 px-1.5 py-0.5 backdrop-blur-md text-[9.5px] font-medium truncate text-center ${
-                      activeSceneId === s.id
-                        ? "bg-vpv-blue/70 text-white"
-                        : "bg-white/30 text-vpv-navy group-hover:bg-white/50"
+                    className={`vpv-tile-name absolute inset-x-0 bottom-0 px-1.5 py-0.5 text-[9.5px] font-medium text-center ${
+                      activeSceneId === s.id ? "is-active" : ""
                     }`}
-                    style={{ textShadow: "0 1px 2px rgba(255,255,255,0.4)" }}
                   >
                     {s.name}
                   </div>
