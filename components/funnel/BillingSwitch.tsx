@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Annually ⟷ Lifetime, for the funnel's plan step. The same control as the
+ * Annual License for MD ⟷ Lifetime License for MD, for the funnel's plan step. The same control as the
  * one above the plan cards on the marketing site (lib/site/planBilling.ts):
  * a blue track that turns gold for "Lifetime", a knob that springs across,
  * a sheen and a few gold sparks on the way. Motion is off when the visitor
@@ -13,10 +13,10 @@ import type { PurchaseBilling } from "@/lib/pricing";
 
 const CSS = `
 .fbs{display:inline-flex;align-items:center;gap:12px;user-select:none}
-.fbs-opt{font:inherit;background:none;border:0;cursor:pointer;display:inline-flex;align-items:center;gap:7px;padding:5px 3px;font-size:14.5px;font-weight:700;color:#7b8aa0;transition:color .35s}
+.fbs-opt{font:inherit;background:none;border:0;cursor:pointer;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center;text-wrap:balance;line-height:1.25;padding:5px 3px;font-size:14.5px;font-weight:700;color:#7b8aa0;transition:color .35s}
 .fbs-opt[aria-pressed=true]{color:#0C1017}
 .fbs-opt:focus-visible{outline:2px solid #1468D8;outline-offset:3px;border-radius:8px}
-.fbs-chip{font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;padding:3px 7px;border-radius:999px;color:#5A3D00;background:linear-gradient(135deg,#FFF6DA,#F2D27E);box-shadow:inset 0 0 0 1px rgba(184,137,43,.4)}
+.fbs-chip{white-space:nowrap;font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;padding:3px 7px;border-radius:999px;color:#5A3D00;background:linear-gradient(135deg,#FFF6DA,#F2D27E);box-shadow:inset 0 0 0 1px rgba(184,137,43,.4)}
 .fbs-sw{position:relative;flex:none;width:60px;height:32px;padding:0;border:0;border-radius:999px;background:none;cursor:pointer}
 .fbs-sw:focus-visible{outline:none;box-shadow:0 0 0 4px rgba(20,104,216,.22)}
 .fbs-track{position:absolute;inset:0;border-radius:999px;overflow:hidden;background:linear-gradient(135deg,#19B8F2,#1468D8 52%,#0B3D91);box-shadow:inset 0 2px 5px rgba(6,24,58,.35)}
@@ -34,6 +34,7 @@ const CSS = `
 .fbs.on .fbs-knob svg{opacity:1;transform:none}
 .fbs-spark{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#E9C46A;box-shadow:0 0 6px rgba(233,196,106,.9);pointer-events:none;animation:fbsSpark .7s cubic-bezier(.22,1,.36,1) forwards}
 @keyframes fbsSpark{to{transform:translate(var(--x),var(--y)) scale(0);opacity:0}}
+@media (max-width:639px){.fbs{display:flex;width:100%;gap:8px}.fbs-opt{flex:1 1 0;min-width:0;font-size:13px}}
 @media (prefers-reduced-motion:reduce){.fbs *{transition:none!important;animation:none!important}}
 `;
 
@@ -81,7 +82,7 @@ export default function BillingSwitch({
     <div className={`fbs${life ? " on" : ""}${flash ? " flash" : ""}`} role="group" aria-label="How you pay">
       <style>{CSS}</style>
       <button type="button" className="fbs-opt" aria-pressed={!life} onClick={() => set("annual")}>
-        Annually
+        Annual License for MD
       </button>
       <button
         type="button"
@@ -102,7 +103,7 @@ export default function BillingSwitch({
         </span>
       </button>
       <button type="button" className="fbs-opt" aria-pressed={life} onClick={() => set("lifetime")}>
-        Lifetime <span className="fbs-chip">Pay once</span>
+        Lifetime License for MD <span className="fbs-chip">Pay once</span>
       </button>
     </div>
   );

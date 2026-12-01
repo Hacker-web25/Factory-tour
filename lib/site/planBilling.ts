@@ -1,7 +1,7 @@
 /**
  * lib/site/planBilling.ts — two things above the plan cards (21 Nov 2026):
  *
- *  1. THE BILLING TOGGLE. "Annually" (the default) on the left, "Lifetime"
+ *  1. THE BILLING TOGGLE. "Annual License for MD" (the default) on the left, "Lifetime License for MD"
  *     on the right. Every plan card carries both prices (lib/site/bundleData
  *     NOV21_PRICE: .vpv-pa per month, billed yearly; .vpv-pl once, for life);
  *     the toggle sets html.vpv-life and the cards cross-fade between them, one
@@ -130,7 +130,7 @@ export const PLAN_BILLING_CSS = [
   ".vpv-bt-opt{font:inherit;background:none;border:0;cursor:pointer;display:inline-flex;align-items:center;gap:8px;padding:6px 4px;font-size:15.5px;font-weight:700;letter-spacing:-.01em;color:#7b8aa0;transition:color .35s}",
   ".vpv-bt-opt[aria-pressed=true]{color:#0b2a5b}",
   ".vpv-bt-opt:focus-visible{outline:2px solid #0b5cff;outline-offset:3px;border-radius:8px}",
-  ".vpv-bt-chip{font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;padding:3px 8px;border-radius:999px;color:#5A3D00;background:linear-gradient(135deg,#FFF6DA,#F2D27E);box-shadow:inset 0 0 0 1px rgba(184,137,43,.4);transition:transform .45s cubic-bezier(.34,1.56,.64,1),box-shadow .45s}",
+  ".vpv-bt-chip{white-space:nowrap;font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;padding:3px 8px;border-radius:999px;color:#5A3D00;background:linear-gradient(135deg,#FFF6DA,#F2D27E);box-shadow:inset 0 0 0 1px rgba(184,137,43,.4);transition:transform .45s cubic-bezier(.34,1.56,.64,1),box-shadow .45s}",
   ".vpv-bt.on .vpv-bt-chip{transform:scale(1.06);box-shadow:inset 0 0 0 1px rgba(184,137,43,.55),0 6px 14px -6px rgba(156,106,18,.6)}",
   ".vpv-bt-sw{position:relative;flex:none;width:66px;height:36px;padding:0;border:0;border-radius:999px;background:none;cursor:pointer;-webkit-tap-highlight-color:transparent}",
   ".vpv-bt-sw:focus-visible{outline:none;box-shadow:0 0 0 4px rgba(11,92,255,.22);border-radius:999px}",
@@ -150,6 +150,9 @@ export const PLAN_BILLING_CSS = [
   ".vpv-bt.on .vpv-bt-knob svg{opacity:1;transform:none}",
   ".vpv-bt-spark{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:" + GOLD + ";box-shadow:0 0 6px rgba(233,196,106,.9);pointer-events:none;animation:vpvSpark .7s cubic-bezier(.22,1,.36,1) forwards}",
   "@keyframes vpvSpark{0%{transform:translate(0,0) scale(1);opacity:1}100%{transform:translate(var(--x),var(--y)) scale(0);opacity:0}}",
+  // The labels are longer than they were ("Annual License for MD"): on a phone each takes half
+  // the row, wraps onto two lines and centres, with "Pay once" under "Lifetime".
+  "@media (max-width:639px){.vpv-bt{gap:10px;width:100%}.vpv-bt-opt{flex:1 1 0;min-width:0;flex-direction:column;justify-content:center;gap:5px;text-align:center;text-wrap:balance;font-size:14px;line-height:1.25}}",
   ".vpv-bt-cap{margin:0;min-height:1.2em;font-size:12.5px;font-weight:600;color:#64748b;transition:opacity .3s}",
   ".vpv-bt-cap.swap{opacity:0}",
 
@@ -251,10 +254,10 @@ const FOUNDING_HTML =
 
 const TOGGLE_HTML =
   `<div class="vpv-bt" role="group" aria-label="How you pay">` +
-  `<button type="button" class="vpv-bt-opt" data-v="annual" aria-pressed="true">Annually</button>` +
+  `<button type="button" class="vpv-bt-opt" data-v="annual" aria-pressed="true">Annual License for MD</button>` +
   `<button type="button" class="vpv-bt-sw" role="switch" aria-checked="false" aria-label="Pay once, for life" data-testid="billing-switch">` +
   `<span class="vpv-bt-track"></span><span class="vpv-bt-knob"><span>${svg("infinity", "#A8721A")}</span></span></button>` +
-  `<button type="button" class="vpv-bt-opt" data-v="lifetime" aria-pressed="false">Lifetime <span class="vpv-bt-chip">Pay once</span></button>` +
+  `<button type="button" class="vpv-bt-opt" data-v="lifetime" aria-pressed="false">Lifetime License for MD <span class="vpv-bt-chip">Pay once</span></button>` +
   `</div><p class="vpv-bt-cap" data-cap></p>`;
 
 const BUY_ARROW = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>`;
