@@ -15,9 +15,9 @@
     "test:backup": "bash tests/backup/rehearsal.sh",
     "sync:site": "tsx scripts/sync-site-bundle.ts",
     "build:invoice-assets": "tsx scripts/embed-invoice-assets.ts",
-    "postinstall": "node scripts/copy-beautify-vendor.mjs",
-    "prebuild": "node scripts/copy-beautify-vendor.mjs",
-    "predev": "node scripts/copy-beautify-vendor.mjs"
+    "postinstall": "node scripts/copy-pdfjs-vendor.mjs && node scripts/copy-beautify-vendor.mjs",
+    "prebuild": "node scripts/copy-pdfjs-vendor.mjs && node scripts/copy-beautify-vendor.mjs",
+    "predev": "node scripts/copy-pdfjs-vendor.mjs && node scripts/copy-beautify-vendor.mjs"
   },
   "dependencies": {
     "@react-three/drei": "^9.114.0",
@@ -29,6 +29,7 @@
     "lucide-react": "^0.454.0",
     "next": "14.2.35",
     "onnxruntime-web": "1.17.1",
+    "pdfjs-dist": "^6.5.438",
     "pdfkit": "^0.17.2",
     "qrcode-generator": "^2.0.4",
     "react": "^18.3.1",

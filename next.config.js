@@ -263,6 +263,13 @@ const nextConfig = {
           { key: "Cache-Control", value: "public, max-age=2592000, stale-while-revalidate=86400" },
         ],
       },
+      // The pamphlet name-line fonts (public/fonts/pamphlet), loaded by the QR maker.
+      {
+        source: "/fonts/pamphlet/:file",
+        headers: [
+          { key: "Cache-Control", value: "public, max-age=2592000, stale-while-revalidate=86400" },
+        ],
+      },
       // Beautify's OpenCV / ONNX Runtime copies (scripts/copy-beautify-vendor.mjs).
       // The folder name carries a version, so a year of caching is safe.
       {
