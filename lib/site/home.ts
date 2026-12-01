@@ -363,7 +363,7 @@ ${PLAN_BILLING_CSS}\
 #vpv-focus .vf-x{flex:none;width:40px;height:40px;border-radius:9999px;background:rgba(255,255,255,.14);color:#fff;font-size:20px;line-height:40px}\
 #vpv-focus .vf-x:hover{background:rgba(255,255,255,.26)}\
 #vpv-focus .vf-row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:14px}\
-#vpv-focus .vf-sound{padding:11px 20px;border-radius:9999px;background:#fff!important;color:#0B3D91;font-weight:700;font-size:14px}\
+#vpv-focus .vf-guard{position:absolute;inset:0;z-index:1;cursor:pointer}\
 #vpv-focus .vf-skip{padding:11px 18px;border-radius:9999px;background:transparent!important;color:#fff;font-size:14px;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.4)}\
 #vpv-focus:focus{outline:none}\
 @keyframes vpvFocusIn{from{opacity:0}to{opacity:1}}\
@@ -379,11 +379,19 @@ ${PLAN_BILLING_CSS}\
 
 /**
  * /case-studies opens on Anuj Anand's story, full screen and already
- * playing. Browsers only autoplay a video that starts muted, so it starts
- * muted with a large "Turn on sound" button (which also counts as the
- * visitor's tap, so the sound then plays). Closed with ✕, Esc, "Browse all
- * stories" or a tap outside. Shown once each time the visitor arrives on the
- * page, including arrivals through the site's own menu.
+ * playing, WITH SOUND and with no button for it. A browser only lets a page
+ * start sound by itself once the visitor has clicked, tapped or pressed a key
+ * on the site (arriving through the site's own menu counts). So:
+ *   - when the browser has seen such a gesture the video starts with sound;
+ *   - when it has not (a first arrival from a QR code or a link elsewhere) it
+ *     starts muted, under a clear layer, and the sound comes on at the first
+ *     click, tap or key, including a click on the video itself.
+ * If a browser refuses sound anyway (the player says it never started), the
+ * video falls back to muted rather than sitting on a dead play button.
+ * Closed with ✕, Esc, "Browse all stories" or a tap outside. Shown once each
+ * time the visitor arrives on the page, including arrivals through the
+ * site's own menu. The same logic, for the home page's case-study part, is in
+ * scripts/home-story/src/story.ts.
  */
 /**
  * Home page: the scroll story.
@@ -506,7 +514,24 @@ const PLAN_JUMP_SCRIPT = String.raw`(function(){
   try{new MutationObserver(soon).observe(document.documentElement,{childList:true,subtree:true});}catch(e){}
 })();`;
 
-const CASE_STUDY_FOCUS_SCRIPT = String.raw`(function(){var ID="62asCfqRRbw",was=false;function on(){return location.pathname.replace(/\/+$/,"")==="/case-studies"}function src(m){return"https://www.youtube-nocookie.com/embed/"+ID+"?autoplay=1&mute="+(m?1:0)+"&playsinline=1&rel=0&modestbranding=1"}function key(e){if(e.key==="Escape")close()}function close(){var o=document.getElementById("vpv-focus");if(!o)return;o.parentNode.removeChild(o);document.documentElement.style.overflow="";document.removeEventListener("keydown",key)}function open(){if(document.getElementById("vpv-focus")||!document.body)return;var o=document.createElement("div");o.id="vpv-focus";o.setAttribute("role","dialog");o.setAttribute("aria-modal","true");o.setAttribute("aria-label","Anuj Anand's story");o.innerHTML='<div class="vf-card"><div class="vf-top"><div><b>80%+ conversion with VPV</b><span>Mr. Anuj Anand, Export Head, Kesaria Rubber Industries</span></div><button type="button" class="vf-x" aria-label="Close">✕</button></div><div class="vf-frame"><iframe title="Anuj Anand on VPV" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen src="'+src(true)+'"></iframe></div><div class="vf-row"><button type="button" class="vf-sound">🔊 Turn on sound</button><button type="button" class="vf-skip">Browse all stories</button></div></div>';o.addEventListener("click",function(e){var t=e.target;if(t===o||t.closest(".vf-x")||t.closest(".vf-skip")){close();return}if(t.closest(".vf-sound")){o.querySelector("iframe").src=src(false);t.closest(".vf-sound").style.display="none"}});document.body.appendChild(o);document.documentElement.style.overflow="hidden";document.addEventListener("keydown",key);o.tabIndex=-1;o.focus()}function check(){var n=on();if(n&&!was)setTimeout(open,350);if(!n)close();was=n}["pushState","replaceState"].forEach(function(k){var f=history[k];history[k]=function(){var r=f.apply(this,arguments);setTimeout(check,0);return r}});window.addEventListener("popstate",check);if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",check);else check()})();`;
+const CASE_STUDY_FOCUS_SCRIPT = String.raw`(function(){var ID="62asCfqRRbw",YT="https://www.youtube-nocookie.com",was=false,seen=false,st={m:true,s:-9,t:-1,t0:0,chk:0,li:0,n:0};
+function on(){return location.pathname.replace(/\/+$/,"")==="/case-studies"}
+function ua(){return navigator.userActivation}
+function activated(){return seen||!!(ua()&&ua().hasBeenActive)}
+function src(m,t){return YT+"/embed/"+ID+"?autoplay=1&mute="+(m?1:0)+"&playsinline=1&rel=0&modestbranding=1&enablejsapi=1&origin="+encodeURIComponent(location.origin)+(t>0?"&start="+t:"")}
+function sec(){return Math.max(0,Math.floor(st.t>=0?st.t:(performance.now()-st.t0)/1000))}
+function post(f,o){try{f.contentWindow.postMessage(JSON.stringify(o),"*")}catch(e){}}
+function msg(e){var o=document.getElementById("vpv-focus"),f=o&&o.querySelector("iframe");if(!f||e.source!==f.contentWindow||e.origin!==YT||typeof e.data!=="string")return;var d;try{d=JSON.parse(e.data)}catch(x){return}if(!d)return;if(d.event==="onStateChange"&&typeof d.info==="number")st.s=d.info;else if(d.event==="infoDelivery"&&d.info&&typeof d.info==="object"){if(typeof d.info.playerState==="number")st.s=d.info.playerState;if(typeof d.info.currentTime==="number")st.t=d.info.currentTime}}
+function load(o,m,t){var f=o.querySelector("iframe"),g=o.querySelector(".vf-guard");if(!m){st.n++;if(g)g.parentNode.removeChild(g)}st.m=m;st.s=-9;st.t=-1;st.t0=performance.now()-(t||0)*1000;f.src=src(m,t);clearTimeout(st.chk);if(!m)st.chk=setTimeout(function(){if(document.getElementById("vpv-focus")&&!st.m&&st.s!==-9&&st.s!==1&&st.s!==3)load(o,true,sec())},3500)}
+function gest(e){seen=true;var o=document.getElementById("vpv-focus");if(!o||!st.m||st.n>=3)return;var t=e.target;if(e.type==="click"&&t&&t.closest&&(t===o||t.closest(".vf-x")||t.closest(".vf-skip")))return;if(e.type==="keydown"&&/^(Escape|Shift|Control|Alt|Meta)$/.test(e.key))return;var u=ua();if(u&&!u.isActive)return;load(o,false,sec())}
+function key(e){if(e.key==="Escape")close()}
+function close(){var o=document.getElementById("vpv-focus");if(!o)return;clearTimeout(st.chk);clearInterval(st.li);o.parentNode.removeChild(o);document.documentElement.style.overflow="";document.removeEventListener("keydown",key);document.removeEventListener("click",gest,true);document.removeEventListener("keydown",gest,true);window.removeEventListener("message",msg)}
+function open(){if(document.getElementById("vpv-focus")||!document.body)return;var m=!activated(),o=document.createElement("div");o.id="vpv-focus";o.setAttribute("role","dialog");o.setAttribute("aria-modal","true");o.setAttribute("aria-label","Anuj Anand's story");o.innerHTML='<div class="vf-card"><div class="vf-top"><div><b>80%+ conversion with VPV</b><span>Mr. Anuj Anand, Export Head, Kesaria Rubber Industries</span></div><button type="button" class="vf-x" aria-label="Close">✕</button></div><div class="vf-frame"><iframe title="Anuj Anand on VPV" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>'+(m?'<div class="vf-guard"></div>':'')+'</div><div class="vf-row"><button type="button" class="vf-skip">Browse all stories</button></div></div>';o.addEventListener("click",function(e){var t=e.target;if(t===o||t.closest(".vf-x")||t.closest(".vf-skip"))close()});document.body.appendChild(o);document.documentElement.style.overflow="hidden";document.addEventListener("keydown",key);document.addEventListener("click",gest,true);document.addEventListener("keydown",gest,true);window.addEventListener("message",msg);var f=o.querySelector("iframe");f.addEventListener("load",function(){clearInterval(st.li);var n=0,hi=function(){post(f,{event:"listening",id:1,channel:"widget"});if(++n>=8)clearInterval(st.li)};hi();st.li=setInterval(hi,400)});st.n=0;load(o,m,0);o.tabIndex=-1;o.focus()}
+function check(){var n=on();if(n&&!was)setTimeout(open,350);if(!n)close();was=n}
+["pushState","replaceState"].forEach(function(k){var f=history[k];history[k]=function(){var r=f.apply(this,arguments);setTimeout(check,0);return r}});
+window.addEventListener("popstate",check);
+document.addEventListener("click",function(){seen=true},true);document.addEventListener("keydown",function(){seen=true},true);
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",check);else check()})();`;
 
 /**
  * The HTML shell for one page of the site. `path` must be a path listed

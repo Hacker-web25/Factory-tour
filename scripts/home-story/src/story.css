@@ -155,11 +155,6 @@
 .hs-vid-frame iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
 .hs-vguard{all:unset;position:absolute;inset:0;z-index:1;cursor:pointer}
 .hs-vid-frame.is-open .hs-vguard{pointer-events:none;visibility:hidden}
-.hs-sound{all:unset;cursor:pointer;position:absolute;z-index:2;left:50%;bottom:16px;translate:-50% 0;display:inline-flex;align-items:center;gap:10px;height:48px;padding:0 22px;border-radius:999px;background:var(--brand);color:#fff;font-size:15px;font-weight:800;box-shadow:0 12px 28px -8px rgba(11,92,255,.85)}
-.hs-sound::after{content:"";position:absolute;inset:0;border-radius:999px;border:2px solid rgba(11,92,255,.55);opacity:0;pointer-events:none}
-.hs-sound:hover{background:#0a4fe0}
-.hs-sound:focus-visible{outline:3px solid #fff;outline-offset:3px}
-.hs-vid-frame.is-sound .hs-sound{display:none}
 .hs-vid-who{margin:0;display:flex;flex-direction:column;gap:2px}
 .hs-vid-who b{font-size:15px;font-weight:800;color:var(--ink)}
 .hs-vid-who span{font-size:13.5px;font-weight:600;color:#64748b}
@@ -203,7 +198,6 @@
   .hs-vis.is-active .hs-meter u{transform:scaleX(var(--f,.3))}
   .hs-flow::before{transform:scaleY(0);transform-origin:top;transition:transform 1.2s cubic-bezier(.65,0,.35,1) .3s}
   .hs-vis.is-active .hs-flow::before{transform:none}
-  .hs-sound::after{animation:hs-ring 2.2s ease-out infinite}
   .hs-tick{opacity:0;transform:scale(.4)}
   .hs-tick path{stroke-dashoffset:1}
   .is-active .hs-tick{opacity:1;transform:none;animation:hs-tick-pop .62s cubic-bezier(.34,1.56,.64,1) both;animation-delay:calc(.42s + var(--k,0) * .14s)}
@@ -212,7 +206,6 @@
 }
 @keyframes hs-tick-pop{0%{opacity:0;transform:scale(.4)}100%{opacity:1;transform:scale(1)}}
 @keyframes hs-tick-ring{0%{opacity:.85;transform:scale(1)}100%{opacity:0;transform:scale(1.9)}}
-@keyframes hs-ring{0%{opacity:.9;transform:scale(1)}70%,100%{opacity:0;transform:scale(1.28,1.7)}}
 @media (prefers-reduced-motion:reduce){
   .hs-part,.hs-w>span,.hs-in,.hs-vis,.hs-glow,.hs-pop{transition:none!important}
   .hs-cue span::after{animation:none}
@@ -349,7 +342,6 @@
   .hs-vid-tag{font-size:12.5px;padding:4px 12px 4px 6px}
   .hs-vid-tag .hs-play{width:24px;height:24px}.hs-vid-tag .hs-play::after{left:10px;top:6px;border-width:6px 0 6px 8px}
   .hs-vid-who{display:none}
-  .hs-sound{height:40px;padding:0 16px;font-size:13.5px;bottom:10px}
   .hs-chip--d{bottom:2%}.hs-chip--e{top:0}
   .hs-flow{gap:8px}
   .hs-flow::before{left:32px;top:30px;bottom:30px}

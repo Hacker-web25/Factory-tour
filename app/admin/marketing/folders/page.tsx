@@ -26,6 +26,7 @@ import { adminToken, adminGet, forget, peek, prefetch } from "@/lib/client/admin
 import { getMyProfile, type Profile } from "@/lib/auth";
 import { FOLDER_CHANNELS, isFolderChannel, type FolderStat } from "@/lib/campaignFolders";
 import { QrZipUpload } from "@/components/admin/QrZipUpload";
+import { LandingPicker } from "@/components/admin/LandingPicker";
 
 const LIST_URL = "/api/admin/marketing/folders";
 const folderUrl = (slug: string) => `/api/admin/marketing/folders/${encodeURIComponent(slug)}`;
@@ -249,13 +250,10 @@ export default function FoldersPage() {
                   className="w-full rounded-lg border border-vpv-line px-3 py-2 text-[14px]"
                 />
               </Field>
-              <Field label="Where the codes land" hint="A path on myvpv.com.">
-                <input
-                  value={destination}
-                  onChange={(e) => setDestination(e.target.value)}
-                  className="w-full rounded-lg border border-vpv-line px-3 py-2 text-[14px]"
-                />
-              </Field>
+              <div className="sm:col-span-2">
+                <span className="mb-1.5 block text-[13px] font-medium text-vpv-ink">Where the codes land</span>
+                <LandingPicker value={destination} onChange={setDestination} idPrefix="new-campaign" />
+              </div>
             </div>
             {formError && <p className="mt-4 text-[13px] text-red-700">{formError}</p>}
             <button

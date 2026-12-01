@@ -208,6 +208,27 @@ describe("/q/<code> — the link on the pamphlet", () => {
     assert.equal(to.searchParams.get("vpv"), "GGN");
   });
 
+  it("lands on the calculator or the case study part of the homepage, keeping the campaign's stamp (1 Dec 2026)", async () => {
+    for (const [code, dest, go] of [
+      ["CALC", "/?go=calculator", "calculator"],
+      ["CASE", "/?go=case-study", "case-study"],
+    ]) {
+      await w.q(
+        `insert into public.campaign_codes (code, label, destination, source, medium, campaign, active)
+         values ($1,'Landing choice',$2,'pamphlet','qr','oct26', true)`,
+        [code, dest]
+      );
+      const res = await qr(code!);
+      assert.equal(res.status, 302, code);
+      const to = new URL(res.headers.get("location")!);
+      assert.equal(to.pathname, "/", `${code} is the homepage, not a new page`);
+      assert.equal(to.searchParams.get("go"), go, "the part to open on survives the redirect");
+      assert.equal(to.searchParams.get("vpv"), code, "and so does the tracking code");
+      assert.equal(to.searchParams.get("utm_source"), "pamphlet");
+      assert.equal(to.searchParams.get("utm_campaign"), "oct26");
+    }
+  });
+
   it("is never cached, or the second scan would never reach us", async () => {
     const res = await qr("GGN");
     assert.match(res.headers.get("cache-control") ?? "", /no-store/);

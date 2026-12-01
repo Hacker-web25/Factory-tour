@@ -18,6 +18,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { getMyProfile, type Profile } from "@/lib/auth";
+import { LandingPicker } from "@/components/admin/LandingPicker";
 import {
   formatDuration,
   type BuyerStat,
@@ -413,15 +414,12 @@ export default function BuyersPage() {
                     />
                   </label>
                 )}
-                <label className="block">
+                <div className="sm:col-span-3">
                   <span className="text-[12.5px] font-medium text-slate-600">Lands on</span>
-                  <input
-                    value={destination}
-                    onChange={(e) => setDestination(e.target.value)}
-                    placeholder="/"
-                    className="mt-1 w-full rounded-xl border border-vpv-line bg-white px-3 py-2 text-[14px] outline-none focus:border-vpv-blue"
-                  />
-                </label>
+                  <div className="mt-1">
+                    <LandingPicker value={destination} onChange={setDestination} idPrefix="buyers" />
+                  </div>
+                </div>
               </div>
               <p className="mt-3 text-[12.5px] text-slate-500">
                 {style === "hi" ? (

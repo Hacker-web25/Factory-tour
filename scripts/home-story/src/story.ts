@@ -11,7 +11,7 @@
  *   0  Problem  You meet hundreds of buyers at exhibitions ... yet conversion is low.
  *   1  Why      Lack of trust: videos, brochures and video calls do not build enough.
  *   2  Cost     How much is it costing you? The calculator, and four worked examples.
- *   3  Proof    Mr. Anuj Anand's story (autoplaying, muted until tapped), the logos, the case studies.
+ *   3  Proof    Mr. Anuj Anand's story (autoplaying, with sound), the logos, the case studies.
  *   4  Solution VPV: show your factory only to buyers, keep competitors out (the four link controls).
  *   5  How it works
  *   6  Order now in just 5 simple steps, and the button to the plans.
@@ -22,6 +22,7 @@
  */
 import { metaFromInputs, type CalcInputs } from "@/lib/whyVpvCalc";
 import { track } from "@/lib/analytics/client";
+import { LANDING_PARAM, storyPartFor } from "@/lib/landing";
 import CSS from "./story.css";
 import { CALC_CONVS, CALC_LEADS, CALC_VALUES, CASE_STUDIES_BUTTON, FACTORIES, ORDER_STEPS, PROOF, worked } from "./data";
 
@@ -65,7 +66,6 @@ const icon = {
   share: '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m8.2 10.8 7.6-3.6M8.2 13.2l7.6 3.6"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
-  sound: '<path d="M4 9v6h4l5 4V5L8 9H4Z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>',
 };
 const svg = (d: string, s = 20) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 
@@ -244,7 +244,6 @@ export function mount(host: HTMLElement): () => void {
             <div class="hs-vid-frame${PROOF.portrait ? " is-portrait" : ""}">
               <iframe title="${PROOF.name}, ${PROOF.role}: his story with VPV" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
               <button type="button" class="hs-vguard" aria-label="Click to use the video controls"></button>
-              <button type="button" class="hs-sound" aria-label="Turn on sound">${svg(icon.sound, 20)}<span>Tap for sound</span></button>
             </div>
             <p class="hs-vid-who"><b>${PROOF.name}</b><span>${PROOF.role}</span></p>
           </div>
@@ -468,21 +467,96 @@ export function mount(host: HTMLElement): () => void {
   }));
 
   /* ---------- part 3: the video ---------- */
-  // Browsers only autoplay a video that starts muted, so it starts muted and
-  // a large "Tap for sound" button turns the sound on (the tap is the
-  // gesture the browser wants). Same approach as /case-studies. It starts
-  // when the visitor reaches the part, pauses when they leave and picks up
-  // again when they come back, so it never plays to an empty room.
+  // The video plays WITH SOUND and there is no button for it. Browsers decide
+  // whether a page may start sound by itself: yes once the visitor has
+  // clicked, tapped or pressed a key on the site (arriving from another page of
+  // the site, or having used the page), no on a fresh arrival, such as a QR
+  // scan. So:
+  //   * if the browser has seen such a gesture, the video starts with sound;
+  //   * if not, it starts muted (the only thing a browser lets it do), and the
+  //     sound comes on at the visitor's first click, tap or key, wherever on
+  //     the page it lands. No button, nothing to find.
+  // It starts when the visitor reaches the part, pauses when they leave and
+  // picks up again when they come back, so it never plays to an empty room.
   const vframe = $<HTMLElement>(".hs-vid-frame");
   const viframe = $<HTMLIFrameElement>(".hs-vid-frame iframe");
-  const soundBtn = $<HTMLButtonElement>(".hs-sound");
-  let vStarted = false, vT0 = 0;
+  const YT_ORIGIN = "https://www.youtube-nocookie.com";
+  let vStarted = false, vT0 = 0, vMuted = true, vState = -9, vTime = -1, vCheck = 0, vListen = 0;
+  const userActivation = () => (navigator as Navigator & { userActivation?: { hasBeenActive: boolean; isActive: boolean } }).userActivation;
+  // A click, tap or key press seen on this page since it opened, for browsers
+  // that cannot say so themselves.
+  let gesture = false;
+  const activated = () => gesture || !!userActivation()?.hasBeenActive;
   const ytSrc = (muted: boolean, start = 0) =>
     `https://www.youtube-nocookie.com/embed/${PROOF.id}?autoplay=1&mute=${muted ? 1 : 0}&playsinline=1&rel=0&modestbranding=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}${start > 0 ? `&start=${start}` : ""}`;
-  const ytCmd = (func: "playVideo" | "pauseVideo") => {
-    try { viframe.contentWindow?.postMessage(JSON.stringify({ event: "command", func, args: "" }), "*"); } catch { /* not loaded yet */ }
+  const ytPost = (msg: Record<string, unknown>) => {
+    try { viframe.contentWindow?.postMessage(JSON.stringify(msg), "*"); } catch { /* not loaded yet */ }
   };
-  const startVideo = () => { if (vStarted) return; vStarted = true; vT0 = performance.now(); viframe.src = ytSrc(true); };
+  const ytCmd = (func: "playVideo" | "pauseVideo") => ytPost({ event: "command", func, args: "" });
+  // Where the video is, in whole seconds: the player's own clock when it has
+  // told us (see below), else the time since it started.
+  const vSecond = () => Math.max(0, Math.floor(vTime >= 0 ? vTime : (performance.now() - vT0) / 1000));
+  // The player only talks once we say we are listening. It then reports its
+  // state and clock; that is how we notice a browser that refused sound.
+  const onVideoMsg = (e: MessageEvent) => {
+    if (e.source !== viframe.contentWindow || e.origin !== YT_ORIGIN || typeof e.data !== "string") return;
+    let d: { event?: string; info?: unknown } | null = null;
+    try { d = JSON.parse(e.data); } catch { return; }
+    if (!d) return;
+    if (d.event === "onStateChange" && typeof d.info === "number") vState = d.info;
+    else if (d.event === "infoDelivery" && d.info && typeof d.info === "object") {
+      const i = d.info as { playerState?: number; currentTime?: number };
+      if (typeof i.playerState === "number") vState = i.playerState;
+      if (typeof i.currentTime === "number") vTime = i.currentTime;
+    }
+    // A reload that finished after the visitor had moved on must not play on
+    // behind the next part.
+    if (vState === 1 && active !== PART_PROOF) ytCmd("pauseVideo");
+  };
+  addEventListener("message", onVideoMsg);
+  viframe.addEventListener("load", () => {
+    clearInterval(vListen);
+    let n = 0;
+    const hello = () => { ytPost({ event: "listening", id: 1, channel: "widget" }); if (++n >= 8) clearInterval(vListen); };
+    hello();
+    vListen = window.setInterval(hello, 400);
+  });
+  let vSoundTries = 0;
+  const loadVideo = (muted: boolean, start = 0) => {
+    if (!muted) vSoundTries++;
+    vMuted = muted; vState = -9; vTime = -1; vT0 = performance.now() - start * 1000;
+    viframe.src = ytSrc(muted, start);
+    clearTimeout(vCheck);
+    if (!muted) {
+      // A browser that refuses sound leaves the player parked (never started,
+      // or paused). Only when the player has SAID so do we fall back to muted;
+      // silence from the player means nothing, and is left alone.
+      vCheck = window.setTimeout(() => {
+        if (active === PART_PROOF && !vMuted && vState !== -9 && vState !== 1 && vState !== 3) loadVideo(true, vSecond());
+      }, 3500);
+    }
+  };
+  const startVideo = () => { if (vStarted) return; vStarted = true; loadVideo(!activated()); };
+  // The part is on screen again: sound if the browser now allows it.
+  const resumeVideo = () => {
+    if (vMuted && activated() && vSoundTries < 3) loadVideo(false, vSecond());
+    else ytCmd("playVideo");
+  };
+  // The first real click, tap or key press turns the sound on. A swipe is not
+  // one (a browser gives it no permission), so a touch that moved is ignored.
+  const onGesture = (e: Event) => {
+    gesture = true;
+    if (!vStarted || !vMuted || active !== PART_PROOF || vSoundTries >= 3) return;
+    const ua = userActivation();
+    if (ua && !ua.isActive) return;
+    // Keys that only move through the story (or just modify another key) are
+    // not asking for anything: the part is about to change.
+    if (e.type === "keydown" && ["Shift", "Control", "Alt", "Meta", "Escape", "ArrowDown", "ArrowUp", "PageDown", "PageUp", " "].includes((e as KeyboardEvent).key)) return;
+    loadVideo(false, vSecond());
+    track("video_play", { id: PROOF.id, sound: true, label: "home_story_proof", path: "/" });
+  };
+  addEventListener("click", onGesture, true);
+  addEventListener("keydown", onGesture, true);
   // The player takes the wheel and touch for itself, so the page could not
   // scroll past it. A clear layer over it lets the page scroll; a click or
   // tap hands the player the mouse (for its own controls) until the mouse
@@ -492,13 +566,6 @@ export function mount(host: HTMLElement): () => void {
   vframe.addEventListener("mouseleave", () => vframe.classList.remove("is-open"));
   const outside = (e: Event) => { if (!vframe.contains(e.target as Node)) vframe.classList.remove("is-open"); };
   document.addEventListener("touchstart", outside, { passive: true });
-  soundBtn.addEventListener("click", () => {
-    vframe.classList.add("is-sound");
-    // Same video, same place, now with sound (a new load is the one thing a
-    // tap lets every browser do).
-    viframe.src = ytSrc(false, Math.max(0, Math.floor((performance.now() - vT0) / 1000)));
-    track("video_play", { id: PROOF.id, sound: true, label: "home_story_proof", path: "/" });
-  });
 
   /* ---------- scroll → active part ---------- */
   // Each part sits at its own stop: part 0 when the story first pins, the
@@ -532,7 +599,7 @@ export function mount(host: HTMLElement): () => void {
     steps.forEach((s, k) => s.classList.toggle("on", k <= i));
     if (i === PART_COST && active !== PART_COST) { shown = 0; recalc(); } // the loss counts up each time the cost part arrives
     // The video starts when the visitor reaches it, rests when they leave.
-    if (i === PART_PROOF) { if (vStarted) ytCmd("playVideo"); else startVideo(); }
+    if (i === PART_PROOF) { if (vStarted) resumeVideo(); else startVideo(); }
     else if (active === PART_PROOF) ytCmd("pauseVideo");
     // Where visitors stop reading: one event per part, per visit.
     if (!seen.has(i)) { seen.add(i); track("section_view", { section: `home-${PARTS[i].id}`, path: "/" }); }
@@ -731,6 +798,30 @@ export function mount(host: HTMLElement): () => void {
   addEventListener("touchmove", onTouchMove, { passive: false });
   addEventListener("touchend", onTouchEnd, { passive: true });
   addEventListener("keydown", onKey);
+  /* ---------- a link can open the story part-way ---------- */
+  // A campaign QR code or e-mail link can land on /?go=calculator (the cost
+  // part, with the calculator) or /?go=case-study (the proof part, with the
+  // video). Same page and the same story: the visitor simply starts there
+  // instead of scrolling past the first two parts. The scroll position is set
+  // before the first part is ever shown, so the parts they skipped are not
+  // counted as seen. Fonts and pictures can still move the layout a little in
+  // the first moments, so the position is put right again until they take
+  // over with the wheel, a touch or a key.
+  const wanted = (() => {
+    try { return storyPartFor(new URLSearchParams(location.search).get(LANDING_PARAM)); } catch { return null; }
+  })();
+  const startPart = wanted ? PARTS.findIndex((p) => p.id === wanted) : -1;
+  if (startPart > 0) {
+    let taken = false;
+    const take = () => { taken = true; };
+    ["wheel", "touchstart", "keydown", "pointerdown"].forEach((ev) => addEventListener(ev, take, { once: true, passive: true }));
+    const land = () => { if (!taken && host.isConnected && Math.abs(scrollY - stopY(startPart)) > 3) to(stopY(startPart)); };
+    land();
+    document.fonts?.ready.then(land);
+    addEventListener("load", land, { once: true });
+    [300, 900, 1800].forEach((ms) => setTimeout(land, ms));
+  }
+
   recalc();
   onScroll();
   fitPart();
@@ -746,6 +837,8 @@ export function mount(host: HTMLElement): () => void {
     removeEventListener("wheel", onWheel); removeEventListener("touchstart", onTouchStart); removeEventListener("touchmove", onTouchMove);
     removeEventListener("touchend", onTouchEnd); removeEventListener("keydown", onKey);
     document.removeEventListener("touchstart", outside);
+    removeEventListener("message", onVideoMsg); removeEventListener("click", onGesture, true); removeEventListener("keydown", onGesture, true);
+    clearTimeout(vCheck); clearInterval(vListen);
     document.removeEventListener("visibilitychange", onHidden);
     ytCmd("pauseVideo");
   }

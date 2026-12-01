@@ -183,11 +183,50 @@ describe("the proof video", () => {
     assert.ok(read("lib/site/bundleData.ts").includes(`id:\\"${PROOF.id}\\",name:\\"Mr. Anuj Anand\\"`), "and puts him first");
   });
 
-  it("starts muted (browsers refuse autoplay with sound) and offers a button for the sound", () => {
+  it("plays with sound and has NO sound or mute button anywhere (1 Dec 2026)", () => {
+    // Home page story: no button in the markup, the styles or the built bundle.
+    for (const src of [story, built, read("scripts/home-story/src/story.css")]) {
+      assert.ok(!src.includes("hs-sound"), "no sound button on the home page");
+      assert.ok(!src.includes("Tap for sound"));
+      assert.ok(!src.includes("Turn on sound"));
+    }
+    // The case studies page: the overlay has no sound button either.
+    const home = read("lib/site/home.ts");
+    assert.ok(!home.includes("vf-sound"), "no sound button on /case-studies");
+    assert.ok(!home.includes("Turn on sound"));
+    // The other case-study cards open on a click, so they already play with sound.
+    assert.ok(!/mute=1/.test(read("public/static/js/main.3bb78762.js")), "the cards' player is not muted");
+  });
+
+  it("asks the browser for sound first and falls back to muted only when it has to", () => {
     assert.ok(story.includes("autoplay=1&mute=${muted ? 1 : 0}"));
-    assert.ok(story.includes("ytSrc(true)"), "starts muted");
-    assert.ok(story.includes("ytSrc(false,"), "the button turns the sound on");
-    assert.ok(story.includes("Tap for sound"));
+    // starts with sound once the browser has seen a click, tap or key press ...
+    assert.ok(story.includes("loadVideo(!activated())"), "sound whenever the browser allows it");
+    // ... otherwise muted, and the first click, tap or key press turns the sound on
+    assert.ok(story.includes('addEventListener("click", onGesture, true)'));
+    assert.ok(story.includes('addEventListener("keydown", onGesture, true)'));
+    assert.ok(story.includes("loadVideo(false, vSecond())"), "the sound comes on from the same second");
+    // a browser that refuses sound must not leave a dead play button
+    assert.ok(story.includes("loadVideo(true, vSecond())"), "falls back to muted");
+    const home = read("lib/site/home.ts");
+    assert.ok(home.includes("hasBeenActive"), "the case studies page asks the same question");
+    assert.ok(home.includes('class="vf-guard"'), "and catches the first click on the video itself");
+  });
+});
+
+describe("a link can open the story on the calculator or the case study (1 Dec 2026)", () => {
+  it("reads ?go= and starts on that part, on the same page", () => {
+    assert.ok(story.includes('from "@/lib/landing"'));
+    assert.ok(story.includes("storyPartFor(new URLSearchParams(location.search).get(LANDING_PARAM))"));
+    assert.ok(built.includes("go"), "built");
+    assert.ok(!fs.existsSync(path.join(process.cwd(), "app/calculator-landing")), "no new page for it");
+  });
+
+  it("lands on the parts that really are the calculator and the case study", () => {
+    const parts = [...story.matchAll(/\{ id: "(\w+)", label: "[^"]+" \}/g)].map((m) => m[1]);
+    assert.equal(parts[2], "cost", "part 3 is the calculator");
+    assert.equal(parts[3], "proof", "part 4 is the case study");
+    assert.ok(story.includes("const PART_COST = 2;") && story.includes("const PART_PROOF = 3;"));
   });
 });
 
