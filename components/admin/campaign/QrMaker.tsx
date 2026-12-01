@@ -37,12 +37,16 @@ import {
 import {
   KitError,
   buildPrintKit,
+  defaultFormats,
   loadDesign,
   releaseDesign,
   saveParts,
   type Design,
   type KitPart,
+  type PamphletFormats,
 } from "@/lib/client/printKit";
+import { DEFAULT_TEXT, clampText, fillTemplate, type TextStyle } from "@/lib/pamphletText";
+import { NameLineLayer, NameLinePanel, useShrunk, type LineBox, type Who } from "@/components/admin/campaign/NameLine";
 
 type Props = {
   slug: string;
@@ -85,6 +89,11 @@ export function QrMaker({ slug, name, existing, onChanged, onShowPeople }: Props
   const [designError, setDesignError] = useState<string | null>(null);
   const [placement, setPlacement] = useState<Placement>(DEFAULT_PLACEMENT);
   const [printWidth, setPrintWidth] = useState(21);
+  // The personal line ("Dear {name} Ji,") and which files each pamphlet is saved as.
+  const [nameOn, setNameOn] = useState(true);
+  const [nameStyle, setNameStyle] = useState<TextStyle>(DEFAULT_TEXT);
+  const [formats, setFormats] = useState<PamphletFormats>({ pdf: true, picture: true });
+  const [pageBusy, setPageBusy] = useState(false);
 
   // step 3
   const [stage, setStage] = useState<null | "creating" | "building" | "saving">(null);
@@ -144,16 +153,49 @@ export function QrMaker({ slug, name, existing, onChanged, onShowPeople }: Props
 
   async function pickDesign(file: File) {
     setDesignError(null);
+    setPageBusy(true);
     try {
       const d = await loadDesign(file);
       setDesign(d);
       setPlacement(presetPlacement("bottom-right", 0.2, d.width, d.height));
+      setNameStyle((t) => clampText(t, d.width, d.height));
+      setFormats(defaultFormats(d));
+      // A PDF knows how big its page is: take that as the printed width.
+      if (d.pageWidthCm && d.pageWidthCm >= 3 && d.pageWidthCm <= 200) setPrintWidth(d.pageWidthCm);
     } catch (e) {
-      setDesignError(e instanceof KitError ? e.message : "That picture could not be read.");
+      setDesignError(e instanceof KitError ? e.message : "That file could not be read.");
+    } finally {
+      setPageBusy(false);
     }
   }
 
-  const people = mode === "new" ? parsed?.people ?? [] : [];
+  /** Use another page of the uploaded PDF as the pamphlet. */
+  async function changePage(n: number) {
+    if (!design || design.source !== "pdf" || n === design.page) return;
+    setDesignError(null);
+    setPageBusy(true);
+    try {
+      const d = await loadDesign(design.file, n);
+      setDesign(d);
+      setPlacement((p) => clampPlacement(p, d.width, d.height));
+      setNameStyle((t) => clampText(t, d.width, d.height));
+      if (d.pageWidthCm && d.pageWidthCm >= 3 && d.pageWidthCm <= 200) setPrintWidth(d.pageWidthCm);
+    } catch (e) {
+      setDesignError(e instanceof KitError ? e.message : "That page could not be read.");
+    } finally {
+      setPageBusy(false);
+    }
+  }
+
+  const parsedPeople = parsed?.people;
+  const people = useMemo(() => (mode === "new" ? parsedPeople ?? [] : []), [mode, parsedPeople]);
+
+  // Names to try the pamphlet with. Before anyone is added there is a made-up one, so it can be designed first.
+  const previewPeople = useMemo<Who[]>(() => {
+    const list: Who[] =
+      mode === "new" ? people.map((p) => ({ name: p.name, company: p.company })) : (existingRows ?? []).map((r) => ({ name: r.name, company: r.company }));
+    return list.length ? list : [{ name: "Aryan Kapoor", company: "Kapoor Pumps" }];
+  }, [mode, people, existingRows]);
   const count = mode === "new" ? people.length : existingRows?.length ?? existing;
   const busy = stage !== null;
 
@@ -211,7 +253,9 @@ export function QrMaker({ slug, name, existing, onChanged, onShowPeople }: Props
       const parts = await buildPrintKit({
         rows,
         title: name,
-        design: design ? { design, placement } : null,
+        design: design
+          ? { design, placement, text: nameOn && nameStyle.template.trim() ? nameStyle : null, formats, printWidthCm: printWidth }
+          : null,
         signal: ctl.signal,
         onProgress: (p) => setProgress({ done: p.done, total: p.total }),
       });
@@ -249,7 +293,9 @@ export function QrMaker({ slug, name, existing, onChanged, onShowPeople }: Props
       const parts = await buildPrintKit({
         rows: made.rows,
         title: name,
-        design: design ? { design, placement } : null,
+        design: design
+          ? { design, placement, text: nameOn && nameStyle.template.trim() ? nameStyle : null, formats, printWidthCm: printWidth }
+          : null,
         signal: ctl.signal,
         onProgress: (p) => setProgress({ done: p.done, total: p.total }),
       });
@@ -420,7 +466,7 @@ export function QrMaker({ slug, name, existing, onChanged, onShowPeople }: Props
         </Step>
 
         {/* ── 2. pamphlet ─────────────────────────────────────────── */}
-        <Step n={2} title="Put the QR on your pamphlet" optional done={!!design}>
+        <Step n={2} title="Put the QR, and their name, on your pamphlet" optional done={!!design}>
           {!design ? (
             <>
               <label className="flex cursor-pointer flex-wrap items-center gap-3 rounded-xl border border-vpv-line bg-vpv-canvas px-4 py-3 focus-within:ring-2 focus-within:ring-vpv-blue/40 hover:border-vpv-blue/60">
@@ -436,10 +482,10 @@ export function QrMaker({ slug, name, existing, onChanged, onShowPeople }: Props
                   }}
                 />
                 <span className="rounded-full border border-vpv-blue px-4 py-1.5 text-[13px] font-semibold text-vpv-blue">
-                  Upload pamphlet design
+                  {pageBusy ? "Reading your design…" : "Upload pamphlet design"}
                 </span>
                 <span className="text-[12.5px] text-vpv-muted">
-                  PNG or JPG. Skip this to get just the QR codes. The picture stays on this computer.
+                  PDF, PNG or JPG. Skip this to get just the QR codes. The file stays on this computer.
                 </span>
               </label>
               {designError && (
@@ -456,6 +502,14 @@ export function QrMaker({ slug, name, existing, onChanged, onShowPeople }: Props
               printWidth={printWidth}
               onPrintWidth={setPrintWidth}
               sampleUrl={sampleUrl}
+              nameOn={nameOn}
+              onNameOn={setNameOn}
+              nameStyle={nameStyle}
+              onNameStyle={setNameStyle}
+              people={previewPeople}
+              onPage={(n) => void changePage(n)}
+              pageBusy={pageBusy}
+              designError={designError}
               onRemove={() => {
                 setDesign(null);
                 setDesignError(null);
@@ -486,6 +540,49 @@ export function QrMaker({ slug, name, existing, onChanged, onShowPeople }: Props
             <span className="font-mono text-[12.5px] text-vpv-ink">007-aryan-kapoor-K7M2XQ</span>: the place on the stack,
             their name, their code.
           </p>
+
+          {design && (
+            <fieldset className="mt-4" data-testid="formats">
+              <legend className="text-[13px] font-medium text-vpv-ink">Save each pamphlet as</legend>
+              <div className="mt-1.5 flex flex-wrap gap-2">
+                {(
+                  [
+                    ["pdf", "PDF", "one file per person, ready to print"],
+                    ["picture", design.ext === "png" ? "PNG picture" : "JPG picture", "the same pamphlet as an image"],
+                  ] as const
+                ).map(([k, l, hint]) => {
+                  const only = formats[k] && !(k === "pdf" ? formats.picture : formats.pdf);
+                  return (
+                    <label
+                      key={k}
+                      className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-[13px] ${
+                        formats[k] ? "border-vpv-blue bg-vpv-tint" : "border-vpv-line bg-white hover:bg-vpv-canvas"
+                      } ${only ? "cursor-not-allowed" : ""}`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={formats[k]}
+                        disabled={only || busy}
+                        onChange={(e) => setFormats({ ...formats, [k]: e.target.checked })}
+                        data-testid={`fmt-${k}`}
+                        className="h-4 w-4 accent-vpv-blue"
+                      />
+                      <span>
+                        <span className="font-semibold text-vpv-ink">{l}</span>
+                        <span className="ml-1.5 text-vpv-muted">{hint}</span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+              {formats.pdf && (
+                <p className="mt-1.5 text-[12px] leading-relaxed text-vpv-muted">
+                  PDFs are print-quality pages (300 dpi at the printed size), so they print exactly as the preview shows. The text in
+                  them is part of the picture, not selectable.
+                </p>
+              )}
+            </fieldset>
+          )}
 
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <button
@@ -723,7 +820,7 @@ function PeoplePreview({ parsed, info }: { parsed: Parsed; info: FileInfo }) {
 
 const Dash = () => <span className="text-slate-300">—</span>;
 
-/** The pamphlet with a QR square that can be dragged and resized. */
+/** The pamphlet with a QR square, and the person's name line, that can be dragged and resized. */
 function PlacementEditor({
   design,
   placement,
@@ -731,6 +828,14 @@ function PlacementEditor({
   printWidth,
   onPrintWidth,
   sampleUrl,
+  nameOn,
+  onNameOn,
+  nameStyle,
+  onNameStyle,
+  people,
+  onPage,
+  pageBusy,
+  designError,
   onRemove,
 }: {
   design: Design;
@@ -739,9 +844,22 @@ function PlacementEditor({
   printWidth: number;
   onPrintWidth: (n: number) => void;
   sampleUrl: string;
+  nameOn: boolean;
+  onNameOn: (v: boolean) => void;
+  nameStyle: TextStyle;
+  onNameStyle: (t: TextStyle) => void;
+  people: Who[];
+  onPage: (n: number) => void;
+  pageBusy: boolean;
+  designError: string | null;
   onRemove: () => void;
 }) {
   const stage = useRef<HTMLDivElement>(null);
+  const [who, setWho] = useState(0);
+  const [lineBox, setLineBox] = useState<LineBox | null>(null);
+  const shownPerson = people[Math.min(who, people.length - 1)] ?? { name: "Aryan Kapoor" };
+  const lineText = fillTemplate(nameStyle.template, shownPerson);
+  const shrunk = useShrunk(nameOn, nameStyle, people, design.width, design.height);
   const drag = useRef<null | { kind: "move" | "size"; px: number; py: number; start: Placement }>(null);
   const ratio = design.width / design.height;
   const qr = useMemo(() => `data:image/svg+xml;utf8,${encodeURIComponent(qrSvg(sampleUrl))}`, [sampleUrl]);
@@ -790,16 +908,27 @@ function PlacementEditor({
   ];
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div>
         <div
           ref={stage}
           className="relative mx-auto touch-none select-none overflow-hidden rounded-xl border border-vpv-line bg-slate-100 shadow-sm"
-          style={{ aspectRatio: `${design.width} / ${design.height}`, width: `min(100%, ${Math.round(460 * ratio)}px)` }}
+          style={{ aspectRatio: `${design.width} / ${design.height}`, width: `min(100%, ${Math.round(580 * ratio)}px)` }}
           data-testid="stage"
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={design.url} alt="Your pamphlet design" draggable={false} className="absolute inset-0 h-full w-full" />
+          {nameOn && (
+            <NameLineLayer
+              width={design.width}
+              height={design.height}
+              style={nameStyle}
+              value={lineText}
+              stage={stage}
+              onStyle={onNameStyle}
+              onBox={setLineBox}
+            />
+          )}
           <div
             role="group"
             tabIndex={0}
@@ -831,14 +960,64 @@ function PlacementEditor({
             />
           </div>
         </div>
-        <p className="mt-2 text-center text-[12px] text-vpv-muted">
-          {design.name} · {design.width.toLocaleString("en-IN")} × {design.height.toLocaleString("en-IN")} px
+        <p className="mt-2 text-center text-[12px] text-vpv-muted" data-testid="design-info">
+          {design.name} ·{" "}
+          {design.source === "pdf"
+            ? `PDF page ${design.page} of ${design.pages} · ${design.width.toLocaleString("en-IN")} × ${design.height.toLocaleString("en-IN")} px (${design.dpi} dpi)`
+            : `${design.width.toLocaleString("en-IN")} × ${design.height.toLocaleString("en-IN")} px`}
         </p>
+        {design.source === "pdf" && design.pages > 1 && (
+          <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[12.5px] text-vpv-muted" data-testid="pdf-pages">
+            <span>Use page</span>
+            <button
+              type="button"
+              aria-label="Previous page"
+              disabled={pageBusy || design.page <= 1}
+              onClick={() => onPage(design.page - 1)}
+              className="rounded-lg border border-vpv-line px-2.5 py-0.5 font-semibold text-slate-700 hover:bg-vpv-canvas disabled:opacity-40"
+            >
+              ‹
+            </button>
+            <span className="tabular-nums text-vpv-ink">
+              {design.page} / {design.pages}
+            </span>
+            <button
+              type="button"
+              aria-label="Next page"
+              disabled={pageBusy || design.page >= design.pages}
+              onClick={() => onPage(design.page + 1)}
+              className="rounded-lg border border-vpv-line px-2.5 py-0.5 font-semibold text-slate-700 hover:bg-vpv-canvas disabled:opacity-40"
+            >
+              ›
+            </button>
+            <span>{pageBusy ? "Reading…" : "(one page is used as the pamphlet)"}</span>
+          </div>
+        )}
+        {designError && (
+          <p role="alert" className="mt-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-[13px] text-red-800">
+            {designError}
+          </p>
+        )}
       </div>
 
       <div className="space-y-4">
+        <NameLinePanel
+          on={nameOn}
+          onOn={onNameOn}
+          style={nameStyle}
+          onStyle={onNameStyle}
+          printWidth={printWidth}
+          box={lineBox}
+          people={people}
+          who={who}
+          onWho={setWho}
+          shrunk={shrunk}
+          width={design.width}
+          height={design.height}
+        />
+
         <div>
-          <p className="text-[13px] font-medium text-vpv-ink">Where</p>
+          <p className="text-[13px] font-medium text-vpv-ink">QR code: where</p>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             {corners.map(([c, l]) => (
               <button
@@ -856,7 +1035,7 @@ function PlacementEditor({
 
         <label className="block">
           <span className="flex items-baseline justify-between text-[13px] font-medium text-vpv-ink">
-            Size <span className="font-normal tabular-nums text-vpv-muted">{cm.code.toFixed(1)} cm on paper</span>
+            QR size <span className="font-normal tabular-nums text-vpv-muted">{cm.code.toFixed(1)} cm on paper</span>
           </span>
           <input
             type="range"
