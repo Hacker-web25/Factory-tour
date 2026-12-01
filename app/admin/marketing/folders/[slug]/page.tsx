@@ -13,17 +13,27 @@
  * that are about the campaign rather than one person: where people drop off,
  * what they asked, what they opened it on, and which cards never arrived.
  *
+ * "Create QR codes" opens the maker (components/admin/campaign/QrMaker.tsx)
+ * right under the title: the codes it makes belong to THIS campaign, so there
+ * is nothing to upload back. A campaign with nobody in it opens straight to it.
+ *
+ * Speed: the last view of a campaign is drawn from memory at once and replaced
+ * when the fresh numbers arrive; the numbers and the "who are you" check are
+ * asked for together; and the LINK-2-QR sync (a server that sleeps) runs after
+ * the page has drawn, never before. See lib/client/adminFetch.ts.
+ *
  * Platform owner only.
  */
 
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { DeleteCampaignDialog } from "@/components/admin/DeleteCampaignDialog";
-import { supabase } from "@/lib/supabase";
+import { adminGet, adminToken, peek } from "@/lib/client/adminFetch";
 import { getMyProfile, type Profile } from "@/lib/auth";
+import { QrMaker } from "@/components/admin/campaign/QrMaker";
 import { formatDuration } from "@/lib/buyerReport";
 import { deviceLabel } from "@/lib/analytics/userAgent";
 import {
@@ -56,12 +66,15 @@ import { Empty, InterestChip, NotOwner, Panel, Stat, Tab, VisitedDot } from "@/c
 const PAGE_SIZE = 200;
 
 type L2qStatus = { ok: boolean; imported: number; matched: number; campaigns: number; at: number | null; error?: string };
+type DetailBody = { ok?: boolean; detail?: FolderDetail; truncated?: boolean; message?: string };
 
 export default function CampaignPage({ params }: { params: { slug: string } }) {
   const router = useRouter();
   const slug = params.slug;
+  const url = `/api/admin/marketing/folders/${encodeURIComponent(slug)}`;
   const [me, setMe] = useState<Profile | null>(null);
-  const [d, setD] = useState<FolderDetail | null>(null);
+  // Drawn from memory when this campaign was seen a moment ago.
+  const [d, setD] = useState<FolderDetail | null>(() => peek<DetailBody>(url)?.detail ?? null);
   const [truncated, setTruncated] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<"people" | "insights" | "pages" | "delivery">("people");
@@ -75,55 +88,83 @@ export default function CampaignPage({ params }: { params: { slug: string } }) {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [l2q, setL2q] = useState<L2qStatus | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
+  const qrRef = useRef<HTMLDivElement>(null);
+  const autoOpened = useRef(false);
+  const synced = useRef(false);
 
-  const token = useCallback(async () => {
-    const { data } = await supabase.auth.getSession();
-    return data.session?.access_token ?? "";
-  }, []);
+  const token = adminToken;
 
   const load = useCallback(async () => {
-    try {
-      const res = await fetch(`/api/admin/marketing/folders/${encodeURIComponent(slug)}`, {
-        headers: { Authorization: `Bearer ${await token()}` },
-      });
-      const body = (await res.json()) as {
-        ok?: boolean;
-        detail?: FolderDetail;
-        truncated?: boolean;
-        message?: string;
-        link2qr?: L2qStatus | null;
-      };
-      if (!res.ok || !body.ok || !body.detail) {
-        setError(body.message ?? "Could not load this campaign.");
-        return;
-      }
-      setD(body.detail);
-      setTruncated(!!body.truncated);
-      if (body.link2qr) setL2q(body.link2qr);
-      setPrinted(body.detail.folder.printed_count === null ? "" : String(body.detail.folder.printed_count));
-      setError(null);
-    } catch {
+    const r = await adminGet<DetailBody>(url);
+    if (r.status === 0) {
       setError("Could not reach the server.");
+      return;
     }
-  }, [slug, token]);
+    // Not signed in, or not the owner: the profile check below sends them on.
+    if (r.status === 401 || r.status === 403) return;
+    if (!r.ok || !r.body.ok || !r.body.detail) {
+      setError(r.body.message ?? "Could not load this campaign.");
+      return;
+    }
+    const detail = r.body.detail;
+    setD(detail);
+    setTruncated(!!r.body.truncated);
+    setPrinted(detail.folder.printed_count === null ? "" : String(detail.folder.printed_count));
+    setError(null);
+  }, [url]);
 
   useEffect(() => {
     let cancelled = false;
+    // The numbers and the "who are you" check are asked for together. The
+    // server refuses anyone who is not the owner, so nothing is shown early.
+    void load();
     (async () => {
       const p = await getMyProfile();
+      if (cancelled) return;
       if (!p) {
         router.push(`/login?next=/admin/marketing/folders/${slug}`);
         return;
       }
-      if (cancelled) return;
       setMe(p);
-      if (p.role !== "owner") return;
-      await load();
     })();
     return () => {
       cancelled = true;
     };
   }, [router, load, slug]);
+
+  // A campaign with nobody in it opens straight to making their QR codes, and
+  // /…/<slug>?qr=1 (the link after "New campaign") does too.
+  useEffect(() => {
+    if (!d || autoOpened.current) return;
+    autoOpened.current = true;
+    const asked = new URLSearchParams(window.location.search).get("qr") === "1";
+    if (d.folder.channel !== "email" && (asked || d.roster.length === 0)) setQrOpen(true);
+  }, [d]);
+
+  // LINK-2-QR's server sleeps when idle, so its scans are copied in AFTER the
+  // page has drawn, once, and the numbers are re-read only if something came in.
+  useEffect(() => {
+    if (!d || synced.current || d.folder.channel === "email" || d.roster.length === 0) return;
+    synced.current = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/admin/marketing/link2qr?quiet=1", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${await token()}` },
+        });
+        const body = (await res.json().catch(() => ({}))) as { link2qr?: L2qStatus; message?: string };
+        if (body.link2qr) {
+          setL2q(body.link2qr);
+          if (body.link2qr.imported > 0) await load();
+        } else if (!res.ok) {
+          setL2q({ ok: false, imported: 0, matched: 0, campaigns: 0, at: null, error: body.message ?? "LINK-2-QR did not answer." });
+        }
+      } catch {
+        /* the page is fine without it; "Sync scans now" is there */
+      }
+    })();
+  }, [d, load, token]);
 
   // LINK-2-QR's server sleeps when idle; this waits for it to wake up.
   const syncNow = useCallback(async () => {
@@ -206,7 +247,7 @@ export default function CampaignPage({ params }: { params: { slug: string } }) {
 
   if (me && me.role !== "owner") return <NotOwner />;
 
-  if (error) {
+  if (error && !d) {
     return (
       <main className="min-h-screen bg-vpv-canvas px-5 py-10">
         <div className="mx-auto max-w-3xl">
@@ -222,9 +263,21 @@ export default function CampaignPage({ params }: { params: { slug: string } }) {
   }
 
   if (!d) {
+    // Nothing known yet: the shape of the page, so it does not jump when the numbers land.
     return (
-      <main className="min-h-screen bg-vpv-canvas px-5 py-10">
-        <p className="mx-auto max-w-3xl text-[14px] text-vpv-muted">Loading…</p>
+      <main className="min-h-screen bg-vpv-canvas px-5 py-10 sm:px-8" aria-busy="true">
+        <div className="mx-auto max-w-[1400px]">
+          <Link href="/admin/marketing/folders" className="text-[13px] font-medium text-vpv-blue underline underline-offset-2">
+            ← Campaigns
+          </Link>
+          <div className="mt-3 h-8 w-64 animate-pulse rounded-lg bg-white" />
+          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="h-[88px] animate-pulse rounded-2xl border border-vpv-line bg-white" />
+            ))}
+          </div>
+          <span className="sr-only">Loading…</span>
+        </div>
       </main>
     );
   }
@@ -235,6 +288,9 @@ export default function CampaignPage({ params }: { params: { slug: string } }) {
   const levels = interestCounts(roster);
   const nothingYet = s.scans === 0 && s.botScans === 0 && s.visited === 0;
   const stuck = counts.stuck;
+  const canMakeQr = f.channel !== "email";
+  // A campaign nobody is in yet has no numbers to read: the QR maker is the page.
+  const empty = roster.length === 0 && canMakeQr;
 
   return (
     <main className="min-h-screen bg-vpv-canvas px-5 py-10 sm:px-8">
@@ -252,13 +308,28 @@ export default function CampaignPage({ params }: { params: { slug: string } }) {
                 .join(" · ")}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setDeleteOpen(true)}
-            className="rounded-full border border-red-300 px-4 py-2 text-[13px] font-semibold text-red-700 hover:bg-red-50"
-          >
-            Delete campaign
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {f.channel !== "email" && roster.length > 0 && (
+              <button
+                type="button"
+                aria-expanded={qrOpen}
+                onClick={() => {
+                  setQrOpen((v) => !v);
+                  if (!qrOpen) setTimeout(() => qrRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 30);
+                }}
+                className="rounded-full bg-vpv-blue px-5 py-2 text-[13px] font-semibold text-white hover:opacity-90"
+              >
+                {qrOpen ? "Close QR codes" : "Create QR codes"}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setDeleteOpen(true)}
+              className="rounded-full border border-red-300 px-4 py-2 text-[13px] font-semibold text-red-700 hover:bg-red-50"
+            >
+              Delete campaign
+            </button>
+          </div>
         </div>
         {deleteOpen && (
           <DeleteCampaignDialog
@@ -272,6 +343,24 @@ export default function CampaignPage({ params }: { params: { slug: string } }) {
           />
         )}
 
+        {/* ── make the QR codes, here, for this campaign ───────────────── */}
+        {canMakeQr && (qrOpen || empty) && (
+          <div ref={qrRef} className="mt-6 scroll-mt-6">
+            <QrMaker
+              slug={slug}
+              name={f.name}
+              existing={roster.length}
+              onChanged={() => void load()}
+              onShowPeople={() => {
+                setQrOpen(false);
+                setTab("people");
+              }}
+            />
+          </div>
+        )}
+
+        {!empty && (
+          <>
         {/* ── the numbers worth reading first ─────────────────────────── */}
         <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
           <Stat label="People" value={String(roster.length)} sub={f.printed_count !== null ? `${f.printed_count} printed` : undefined} />
@@ -298,14 +387,12 @@ export default function CampaignPage({ params }: { params: { slug: string } }) {
           </p>
         )}
 
-        {f.channel !== "email" && (
+        {f.channel !== "email" && l2q && (!l2q.ok || l2q.matched > 0 || l2q.imported > 0) && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-vpv-line bg-white px-4 py-3 text-[13px] text-vpv-muted">
             <span>
-              {l2q?.ok
+              {l2q.ok
                 ? `Scans from LINK-2-QR are included (checked ${l2q.at ? new Date(l2q.at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "just now"}).`
-                : l2q
-                  ? `LINK-2-QR did not answer (${l2q.error ?? "no reply"}), so its newest scans may be missing. Its server sleeps when idle; syncing again wakes it.`
-                  : "Scans from LINK-2-QR letters are copied in each time this page opens."}
+                : `LINK-2-QR did not answer (${l2q.error ?? "no reply"}), so its newest scans may be missing. Its server sleeps when idle; syncing again wakes it.`}
             </span>
             <button
               type="button"
@@ -320,10 +407,11 @@ export default function CampaignPage({ params }: { params: { slug: string } }) {
 
         {nothingYet && (
           <p className="mt-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-[13px] leading-relaxed text-amber-900">
-            Nothing has been recorded for this campaign yet, so every dot below is red. If cards have
-            already been scanned, the QR code is not reaching us. Letters made in LINK-2-QR are counted
-            once this campaign was uploaded from that same LINK-2-QR zip; for website visits to be tied to
-            each person, the campaign&apos;s link in LINK-2-QR must be{" "}
+            Nothing has been recorded for this campaign yet, so every dot below is red. QR codes made
+            here are tracked from the first scan: once someone scans theirs, it turns green. If cards
+            have already been scanned and nothing shows, the QR is not reaching us. Letters made in
+            LINK-2-QR are counted once this campaign was uploaded from that same LINK-2-QR zip; for
+            website visits to be tied to each person, the campaign&apos;s link in LINK-2-QR must be{" "}
             <span className="font-mono">https://myvpv.com/q/l2q/&lt;LINK-2-QR campaign number&gt;</span>.
           </p>
         )}
@@ -652,6 +740,8 @@ export default function CampaignPage({ params }: { params: { slug: string } }) {
               </div>
             )}
           </div>
+        )}
+          </>
         )}
       </div>
     </main>

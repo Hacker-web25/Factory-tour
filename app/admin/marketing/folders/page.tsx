@@ -22,10 +22,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { supabase } from "@/lib/supabase";
+import { adminToken, adminGet, forget, peek, prefetch } from "@/lib/client/adminFetch";
 import { getMyProfile, type Profile } from "@/lib/auth";
 import { FOLDER_CHANNELS, isFolderChannel, type FolderStat } from "@/lib/campaignFolders";
 import { QrZipUpload } from "@/components/admin/QrZipUpload";
+
+const LIST_URL = "/api/admin/marketing/folders";
+const folderUrl = (slug: string) => `/api/admin/marketing/folders/${encodeURIComponent(slug)}`;
+type ListBody = { ok?: boolean; folders?: FolderStat[]; needsMigration?: boolean; hint?: string; message?: string };
 
 const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 const pctOf = (n: number, d: number) => (d > 0 ? `${Math.round((n / d) * 100)}% of people` : undefined);
@@ -35,7 +39,8 @@ const when = (iso: string | null) =>
 export default function FoldersPage() {
   const router = useRouter();
   const [me, setMe] = useState<Profile | null>(null);
-  const [folders, setFolders] = useState<FolderStat[] | null>(null);
+  // What we showed last time is drawn at once; the fresh answer replaces it.
+  const [folders, setFolders] = useState<FolderStat[] | null>(() => peek<ListBody>(LIST_URL)?.folders ?? null);
   const [error, setError] = useState<string | null>(null);
   const [migration, setMigration] = useState<string | null>(null);
 
@@ -50,34 +55,23 @@ export default function FoldersPage() {
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const token = useCallback(async () => {
-    const { data } = await supabase.auth.getSession();
-    return data.session?.access_token ?? "";
-  }, []);
+  const token = adminToken;
 
   const load = useCallback(async () => {
-    try {
-      const res = await fetch("/api/admin/marketing/folders", {
-        headers: { Authorization: `Bearer ${await token()}` },
-      });
-      const d = (await res.json()) as {
-        ok?: boolean;
-        folders?: FolderStat[];
-        needsMigration?: boolean;
-        hint?: string;
-        message?: string;
-      };
-      if (!res.ok || !d.ok) {
-        setError(d.message ?? "Could not load the campaigns.");
-        return;
-      }
-      setMigration(d.needsMigration ? d.hint ?? "A migration is pending." : null);
-      setFolders(d.folders ?? []);
-      setError(null);
-    } catch {
+    const r = await adminGet<ListBody>(LIST_URL);
+    if (r.status === 0) {
       setError("Could not reach the server.");
+      return;
     }
-  }, [token]);
+    if (r.status === 403) return; // not the owner: the page says so below
+    if (!r.ok || !r.body.ok) {
+      setError(r.body.message ?? "Could not load the campaigns.");
+      return;
+    }
+    setMigration(r.body.needsMigration ? r.body.hint ?? "A migration is pending." : null);
+    setFolders(r.body.folders ?? []);
+    setError(null);
+  }, []);
 
   // /admin/marketing/folders?new=email opens the form with that channel chosen
   // (the Channels pages link here). Read from the address bar, not
@@ -92,16 +86,17 @@ export default function FoldersPage() {
 
   useEffect(() => {
     let cancelled = false;
+    // The data and the "who are you" check are asked for together, not one
+    // after the other: the server refuses anyone who is not the owner anyway.
+    void load();
     (async () => {
       const p = await getMyProfile();
+      if (cancelled) return;
       if (!p) {
         router.push("/login?next=/admin/marketing/folders");
         return;
       }
-      if (cancelled) return;
       setMe(p);
-      if (p.role !== "owner") return;
-      await load();
     })();
     return () => {
       cancelled = true;
@@ -118,9 +113,16 @@ export default function FoldersPage() {
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${await token()}` },
         body: JSON.stringify({ name, city, channel, printedCount, distributedAt, destination }),
       });
-      const d = (await res.json()) as { ok?: boolean; message?: string };
+      const d = (await res.json()) as { ok?: boolean; message?: string; folder?: { slug?: string } };
       if (!res.ok || !d.ok) {
         setFormError(d.message ?? "Could not create that campaign.");
+        return;
+      }
+      forget(LIST_URL);
+      // A campaign with nobody in it is not much to look at: go straight in,
+      // to the place where its QR codes are made.
+      if (d.folder?.slug) {
+        router.push(`/admin/marketing/folders/${encodeURIComponent(d.folder.slug)}?qr=1`);
         return;
       }
       setName("");
@@ -284,6 +286,9 @@ export default function FoldersPage() {
               <Link
                 key={f.id}
                 href={`/admin/marketing/folders/${f.slug}`}
+                onMouseEnter={() => prefetch(folderUrl(f.slug))}
+                onFocus={() => prefetch(folderUrl(f.slug))}
+                onTouchStart={() => prefetch(folderUrl(f.slug))}
                 className="block rounded-2xl border border-vpv-line bg-white p-5 shadow-sm transition hover:border-vpv-blue/50 hover:shadow sm:p-6"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">

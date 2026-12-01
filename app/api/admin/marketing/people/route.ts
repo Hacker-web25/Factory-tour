@@ -34,9 +34,11 @@ import {
   peopleCsv,
   personLabel,
 } from "@/lib/personCodes";
-import { parseHiPeople, type HiPerson } from "@/lib/hiPeople";
+import { normalizeHiPeople, parseHiPeople, type HiPerson } from "@/lib/hiPeople";
 import { letterUrl, lettersCsv, makeBareCodes } from "@/lib/hiPrint";
+import { CodeLookupError, uniqueCodes } from "@/lib/server/uniqueCodes";
 import type { FolderRow } from "@/lib/campaignFolders";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -59,7 +61,10 @@ export async function POST(req: Request) {
   const hi = b.style === "hi";
   let people: HiPerson[];
   let overflow: number;
-  if (hi) {
+  if (hi && Array.isArray(b.people)) {
+    // The campaign page sends what it read from the Excel or CSV file.
+    ({ people, overflow } = normalizeHiPeople(b.people));
+  } else if (hi) {
     ({ people, overflow } = parseHiPeople(b.text));
   } else {
     const plain = parsePeople(b.text);
@@ -67,7 +72,7 @@ export async function POST(req: Request) {
     people = plain.people.map((p) => ({ ...p, greeting: null, phone: null, email: null }));
   }
   if (!people.length) {
-    return fail(400, "no_people", "Paste at least one name, one person per line.");
+    return fail(400, "no_people", "Add at least one name: upload a file, or type one person per line.");
   }
 
   // A batch belongs to a print run when one is named. The folder's own name
@@ -102,18 +107,20 @@ export async function POST(req: Request) {
   const source = clean(b.source, 60) || folder?.channel || (hi ? "letter" : "pamphlet");
   const medium = clean(b.medium, 60) || "qr";
 
-  // Every code already in use, so a new one can never collide. Codes are
-  // matched without regard to case, so they are compared that way.
-  const taken = new Set<string>();
-  const existing = await sb.from("campaign_codes").select("code").limit(200_000);
-  if (existing.error) return fail(500, "read_failed", existing.error.message);
-  for (const r of existing.data ?? []) taken.add(String((r as { code: string }).code).toUpperCase());
-
+  // Check only the codes just made against the database, never every code that
+  // exists (see lib/server/uniqueCodes.ts). Codes are matched without regard to
+  // case, so both spellings are checked.
+  const make = (n: number, taken: Set<string>) => (hi ? makeBareCodes(n, taken) : makeCodes(n, prefix, taken));
   let codes: string[];
   try {
-    codes = hi ? makeBareCodes(people.length, taken) : makeCodes(people.length, prefix, taken);
-  } catch {
-    return fail(500, "no_codes", "Could not find enough unused codes; try a different prefix.");
+    codes = await uniqueCodes(people.length, make, async (list) => {
+      const used = await usedCodes(sb, list);
+      if (used.error) throw new CodeLookupError(used.error);
+      return used.set;
+    });
+  } catch (e) {
+    if (e instanceof CodeLookupError) return fail(500, "read_failed", e.message);
+    return fail(500, "no_codes", "Could not find enough unused codes; try again or use a different prefix.");
   }
 
   // Numbering continues from what the run already holds, so a second batch
@@ -159,6 +166,9 @@ export async function POST(req: Request) {
           await sb.from("campaign_codes").delete().in("code", inserted.slice(j, j + 500));
         }
       }
+      if (error.code === "23505") {
+        return fail(409, "code_clash", "Two of the new codes clashed with existing ones. Nothing was saved; please try again.");
+      }
       if (isMissingColumn(error)) {
         if (/greeting_name/.test(error.message)) {
           return fail(409, "migration_needed", "Run supabase/hi_links.sql in the Supabase SQL editor: it adds the Greeting name column.");
@@ -191,10 +201,13 @@ export async function POST(req: Request) {
       campaign,
       folder: folder ? { slug: folder.slug, name: folder.name } : null,
       rows: letters.map((l) => ({
+        seq: l.seq,
         name: l.name,
         company: l.company,
         code: l.code,
         greeting: l.greeting,
+        phone: l.phone,
+        email: l.email,
         url: letterUrl(l),
       })),
       csv: lettersCsv(letters),
@@ -217,4 +230,31 @@ export async function POST(req: Request) {
     rows: out,
     csv: peopleCsv(out),
   });
+}
+
+/**
+ * Which of these codes already exist? Asked in small groups, a few at once.
+ * Returns them upper-cased, so the caller compares without regard to case.
+ */
+async function usedCodes(sb: SupabaseClient, codes: string[]): Promise<{ set: Set<string>; error: string | null }> {
+  const set = new Set<string>();
+  const groups: string[][] = [];
+  for (let i = 0; i < codes.length; i += 100) groups.push(codes.slice(i, i + 100));
+  let error: string | null = null;
+  let next = 0;
+  const worker = async () => {
+    while (!error) {
+      const at = next++;
+      if (at >= groups.length) return;
+      const both = groups[at]!.flatMap((c) => [c, c.toLowerCase()]);
+      const r = await sb.from("campaign_codes").select("code").in("code", both);
+      if (r.error) {
+        error = r.error.message;
+        return;
+      }
+      for (const row of r.data ?? []) set.add(String((row as { code: string }).code).toUpperCase());
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, groups.length) }, worker));
+  return { set, error };
 }

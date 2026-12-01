@@ -87,24 +87,38 @@ const cleanEmail = (s: string): string | null => {
   return EMAIL.test(t) && t.length <= 120 ? t : null;
 };
 
-export function parseHiPeople(
-  text: unknown,
-  max = MAX_HI_PEOPLE
-): { people: HiPerson[]; overflow: number; header: boolean } {
-  if (typeof text !== "string") return { people: [], overflow: 0, header: false };
-  const lines = text.split(/\r?\n/).filter((l) => l.trim());
-  if (!lines.length) return { people: [], overflow: 0, header: false };
+/** What `parseHiRows` found, and what it had to leave out. */
+export type HiParse = {
+  people: HiPerson[];
+  /** People beyond `max`, left out. */
+  overflow: number;
+  /** True when the first row named its columns. */
+  header: boolean;
+  /** Rows that had no name in them (blank lines are not counted). */
+  skipped: number;
+};
+
+/**
+ * The same reading for rows that are already split into cells: a spreadsheet
+ * (.xlsx) or a CSV that has been parsed properly, quotes and all. A pasted
+ * list goes through `parseHiPeople`, which splits the lines and ends up here.
+ */
+export function parseHiRows(rows: string[][], max = MAX_HI_PEOPLE): HiParse {
+  const used = rows
+    .map((r) => r.map((c) => (c ?? "").toString().trim()))
+    .filter((r) => r.some((c) => c));
+  if (!used.length) return { people: [], overflow: 0, header: false, skipped: 0 };
 
   // A header row names its columns. It must contain a name column, so a
   // person who happens to be called "Contact" is not mistaken for one.
   let columns: (keyof HiPerson | null)[] | null = null;
-  const first = cells(lines[0]!).map((c) => HEADER_WORDS[c.toLowerCase()] ?? null);
+  const first = used[0]!.map((c) => HEADER_WORDS[c.toLowerCase()] ?? null);
   if (first.includes("name")) columns = first;
 
   const people: HiPerson[] = [];
   let overflow = 0;
-  for (const line of columns ? lines.slice(1) : lines) {
-    const c = cells(line);
+  let skipped = 0;
+  for (const c of columns ? used.slice(1) : used) {
     let name: string | null = null;
     let company: string | null = null;
     let greeting: string | null = null;
@@ -139,12 +153,55 @@ export function parseHiPeople(
       company = clip(rest.join(", "), 80);
     }
 
-    if (!name) continue;
+    if (!name) {
+      skipped += 1;
+      continue;
+    }
     if (people.length >= max) {
       overflow += 1;
       continue;
     }
     people.push({ name, company, greeting, phone, email });
   }
-  return { people, overflow, header: !!columns };
+  return { people, overflow, header: !!columns, skipped };
+}
+
+export function parseHiPeople(
+  text: unknown,
+  max = MAX_HI_PEOPLE
+): { people: HiPerson[]; overflow: number; header: boolean } {
+  if (typeof text !== "string") return { people: [], overflow: 0, header: false };
+  const lines = text.split(/\r?\n/).filter((l) => l.trim());
+  const r = parseHiRows(lines.map(cells), max);
+  return { people: r.people, overflow: r.overflow, header: r.header };
+}
+
+/**
+ * People sent as data (the campaign page sends what it read from the file),
+ * cleaned by the same rules as typed text, so the database never holds
+ * anything the paste box would have refused.
+ */
+export function normalizeHiPeople(input: unknown, max = MAX_HI_PEOPLE): { people: HiPerson[]; overflow: number } {
+  if (!Array.isArray(input)) return { people: [], overflow: 0 };
+  const people: HiPerson[] = [];
+  let overflow = 0;
+  for (const raw of input) {
+    if (!raw || typeof raw !== "object") continue;
+    const r = raw as Record<string, unknown>;
+    const str = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
+    const name = clip(str(r.name), 80);
+    if (!name) continue;
+    if (people.length >= max) {
+      overflow += 1;
+      continue;
+    }
+    people.push({
+      name,
+      company: clip(str(r.company), 80),
+      greeting: clip(str(r.greeting), 24),
+      phone: cleanPhone(str(r.phone)),
+      email: cleanEmail(str(r.email)),
+    });
+  }
+  return { people, overflow };
 }
