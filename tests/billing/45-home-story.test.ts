@@ -74,6 +74,60 @@ describe("the home page story (27 Nov 2026)", () => {
   });
 });
 
+describe("the home page story's wording and ticks (1 Dec 2026)", () => {
+  it("says \"How it works in detail\" and \"See VPV Demo\" in the how-it-works part", () => {
+    assert.match(story, /data-testid="home-story-how">How it works in detail /);
+    assert.match(story, /data-testid="home-story-demo-link">See VPV Demo /);
+    for (const gone of ["See it in detail", "Try the live demo"]) {
+      assert.ok(!story.includes(gone), `${gone} is gone from the source`);
+      assert.ok(!built.includes(gone), `${gone} is gone from the built file`);
+    }
+    assert.ok(built.includes("How it works in detail") && built.includes("See VPV Demo"));
+  });
+
+  it("shows blue ticks, not green switches, beside the four link controls", () => {
+    const css = read("scripts/home-story/src/story.css");
+    assert.ok(story.includes('class="hs-tick"') && !story.includes("hs-switch"), "ticks in the markup, no switch");
+    assert.ok(built.includes("hs-tick") && !built.includes("hs-switch"), "and in the built file");
+    assert.ok(!css.includes("#10a36a"), "no green left on the ticks");
+    assert.match(css, /\.hs-tick\{[^}]*linear-gradient\(140deg,#2f7bff,#0b4fe0\)/, "the VPV blue gradient");
+  });
+
+  it("only animates the ticks when motion is welcome, and the default is the finished tick", () => {
+    const css = read("scripts/home-story/src/story.css");
+    const motion = css.slice(css.indexOf("@media (prefers-reduced-motion:no-preference){\n  .hs-pop"));
+    const block = motion.slice(0, motion.indexOf("\n}\n") + 3);
+    for (const rule of [".hs-tick{opacity:0;transform:scale(.4)}", "hs-tick-pop", "hs-tick-ring", "stroke-dashoffset"]) {
+      assert.ok(block.includes(rule), `${rule} sits inside the no-preference block`);
+    }
+    // outside it, the tick is simply there
+    const outside = css.replace(block, "");
+    assert.ok(!/\.hs-tick\{[^}]*opacity:0/.test(outside), "no hidden start state outside the motion block");
+  });
+});
+
+describe("the top bar and the footer (1 Dec 2026)", () => {
+  it("keeps FAQ and About us out of the top bar and in the footers", async () => {
+    const { SITE_NAV, SITE_NAV_MOBILE_MORE, siteHeaderInner } = await import("@/lib/site/header");
+    const barLabels = SITE_NAV.map((l) => l.label);
+    assert.deepEqual(barLabels, ["Home", "Demo", "Why VPV", "How it works", "Plans", "Case studies"]);
+    const html = siteHeaderInner("/");
+    const bar = html.slice(html.indexOf('<nav class="vh-nav"'), html.indexOf("</nav>", html.indexOf('<nav class="vh-nav"')));
+    assert.ok(!bar.includes("FAQ") && !bar.includes("About us"), "not in the bar");
+    assert.deepEqual(SITE_NAV_MOBILE_MORE.map((l) => l.label), ["FAQ", "About us"]);
+    // the Next.js pages' footer
+    const { COMPANY_LINKS } = await import("@/components/legal/nav");
+    assert.ok(COMPANY_LINKS.some((l) => l.href === "/faq" && l.label === "FAQ"));
+    assert.ok(COMPANY_LINKS.some((l) => l.href === "/about" && l.label === "About us"));
+    // the marketing site's own footer, in the bundle: About us once, FAQ once
+    const home = read("lib/site/home.ts");
+    const jsSrc = home.match(/const JS_SRC = "(\/static\/js\/main\.[0-9a-f]+\.js)";/)![1];
+    const bundle = read(`public${jsSrc}`);
+    assert.equal(bundle.split('{id:"faq",label:"FAQ",href:"https://myvpv.com/faq"}').length - 1, 1);
+    assert.equal(bundle.split('{id:"about",label:"About us",href:"https://myvpv.com/about"}').length - 1, 1);
+  });
+});
+
 describe("the five order steps", () => {
   it("are the How it works page's five steps, word for word", () => {
     const guide = read("scripts/hiw-guide/src/guide.ts");

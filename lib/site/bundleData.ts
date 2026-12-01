@@ -195,6 +195,30 @@ const NOV22_ORDER: [string, string][] = [
   ['sn.map(t=>(0,Dt.jsx)(rc,{value:e.value(t)', 'vpvSd.map(t=>(0,Dt.jsx)(rc,{value:e.value(t)'],
 ];
 
+/**
+ * 1 Dec 2026 (owner, after reading the live plans page), carried onto the bundle as exact-text pairs.
+ * The pairs above already build the current text for an older bundle; these three carry a bundle
+ * synced before today to it. Each new text is written not to contain its old text (test 13).
+ *   1. The plan cards lose the "Special offer (50% off)" tag under the plan's name (it is a line of the
+ *      free list now).
+ *   2. The free list gets the offer line, the "Factory Visit (Applicable for Delhi NCR)" label and a total
+ *      with its amount on the right.
+ *   3. The site footer gets FAQ (it left the top bar the same day; About us was already in the footer).
+ */
+function dec01Edits(): [string, string][] {
+  return [
+    [
+      'b=(0,Dt.jsx)("span",{className:"rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700"+(L?" vpv-off":""),children:ln.label}),',
+      'b=L?null:(0,Dt.jsx)("span",{className:"rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700",children:ln.label}),',
+    ],
+    [freeListBeforeDec01(), freeList()],
+    [
+      "[...En,...Pn].map(e=>",
+      '[...En,...Pn,{id:"faq",label:"FAQ",href:"https://myvpv.com/faq"}].map(e=>',
+    ],
+  ];
+}
+
 /** offerSentence() as it read before the yearly plans (21 Nov 2026). */
 const OFFER_SENTENCE_NOV20 =
   "The ${ln.percent}% applies to the plan price, Sales Team logins are ₹199 per salesperson per year instead of ₹999, and cab travel and the first year of support, hosting & security are free. Extra areas, process videos and shoot time are not discounted.";
@@ -358,14 +382,18 @@ const CARE_BLOCK =
  * total the offer takes off this plan. Only while the first-20 offer runs.
  */
 function freeFigures() {
-  const out: Record<string, { months: string; yearSave: string; lifeSave: string }> = {};
+  const out: Record<string, { months: string; yearOff: string; lifeOff: string; yearSave: string; lifeSave: string }> = {};
   const support = SUPPORT_MONTHLY_INR * (12 + LAUNCH_OFFER.freeMonths);
   for (const id of SITE_PLAN_ORDER) {
     const p = SITE_PLANS[id];
     const months = p.monthlyInr * LAUNCH_OFFER.freeMonths;
     const shared = support + CAB_TRAVEL.amountInr;
+    // 1 Dec 2026: the 50% off is a line of its own in the list (yearOff, lifeOff), so the
+    // lines add up to the total: yearSave = yearOff + months + support + visit.
     out[id] = {
       months: inr(months),
+      yearOff: inr(p.regularInr - p.priceInr),
+      lifeOff: inr(p.regularLifetimeInr - p.lifetimeInr),
       yearSave: inr(p.regularInr - p.priceInr + months + shared),
       lifeSave: inr(p.regularLifetimeInr - p.lifetimeInr + shared),
     };
@@ -378,10 +406,49 @@ export const FREE_FIGURES = freeFigures();
 export const bundleFreeFiguresJson = (): string => JSON.stringify(FREE_FIGURES);
 const FREE_SUPPORT = inr(SUPPORT_MONTHLY_INR * (12 + LAUNCH_OFFER.freeMonths));
 
-function freeRow(label: string, worth: string, extra = "") {
+function freeRow(label: string, worth: string, extra = "", tag = "FREE") {
+  // a label that is a list of pieces (text plus a <small>) needs jsxs; plain text uses jsx
+  const jx = label.startsWith("[") ? "jsxs" : "jsx";
   return (
+    `(0,Dt.jsxs)("li",{className:"vpv-fr${extra}",children:[(0,Dt.${jx})("span",{className:"vpv-fr-l",children:${label}}),` +
+    `(0,Dt.jsx)("s",{className:"vpv-fr-w",children:${worth}}),(0,Dt.jsx)("b",{className:"vpv-fr-f",children:${js(tag)}})]})`
+  );
+}
+
+/** The rows and the total of the free list as they stood until 1 Dec 2026. The sync carries a bundle
+ *  from this text to freeList() (see dec01Edits). Not used for anything else. */
+function freeListBeforeDec01(): string {
+  const row = (label: string, worth: string, extra = "") =>
     `(0,Dt.jsxs)("li",{className:"vpv-fr${extra}",children:[(0,Dt.jsx)("span",{className:"vpv-fr-l",children:${label}}),` +
-    `(0,Dt.jsx)("s",{className:"vpv-fr-w",children:${worth}}),(0,Dt.jsx)("b",{className:"vpv-fr-f",children:"FREE"})]})`
+    `(0,Dt.jsx)("s",{className:"vpv-fr-w",children:${worth}}),(0,Dt.jsx)("b",{className:"vpv-fr-f",children:"FREE"})]})`;
+  return (
+    '(0,Dt.jsxs)("ul",{children:[' +
+    row(js(`${LAUNCH_OFFER.freeMonths} months of the plan`), "f.months", " vpv-fr-yr") + "," +
+    row(js(`${12 + LAUNCH_OFFER.freeMonths} months of support`), js(FREE_SUPPORT)) + "," +
+    row(js("Factory visit"), js(inr(CAB_TRAVEL.amountInr))) +
+    ']}),' +
+    '(0,Dt.jsxs)("p",{className:"vpv-save vpv-save-yr",children:["You save ",(0,Dt.jsx)("b",{children:f.yearSave})," in year one"]}),' +
+    '(0,Dt.jsxs)("p",{className:"vpv-save vpv-save-life",children:["You save ",(0,Dt.jsx)("b",{children:f.lifeSave})]})'
+  );
+}
+
+/**
+ * The free list's rows and total (1 Dec 2026). Each line is an amount the buyer does not pay, and
+ * the total is their sum, on the right: the 50% off (a line of its own now, no longer a tag under
+ * the plan's name), the 3 free months (yearly only), the 15 months of support and the factory visit.
+ * The yearly and the lifetime side of the toggle each have their own offer line and total.
+ */
+function freeList(): string {
+  return (
+    '(0,Dt.jsxs)("ul",{children:[' +
+    freeRow("ln.label", "f.yearOff", " vpv-fr-off vpv-fr-yr", "OFF") + "," +
+    freeRow("ln.label", "f.lifeOff", " vpv-fr-off vpv-fr-life", "OFF") + "," +
+    freeRow(js(`${LAUNCH_OFFER.freeMonths} months of the plan`), "f.months", " vpv-fr-yr") + "," +
+    freeRow(js(`${12 + LAUNCH_OFFER.freeMonths} months of support`), js(FREE_SUPPORT)) + "," +
+    freeRow(`["Factory Visit ",(0,Dt.jsx)("small",{className:"vpv-fr-n",children:${js("(Applicable for Delhi NCR)")}})]`, js(inr(CAB_TRAVEL.amountInr))) +
+    ']}),' +
+    '(0,Dt.jsxs)("p",{className:"vpv-save vpv-save-yr",children:[(0,Dt.jsx)("span",{children:"You save in year one"}),(0,Dt.jsx)("b",{children:f.yearSave})]}),' +
+    '(0,Dt.jsxs)("p",{className:"vpv-save vpv-save-life",children:[(0,Dt.jsx)("span",{children:"You save"}),(0,Dt.jsx)("b",{children:f.lifeSave})]})'
   );
 }
 
@@ -390,13 +457,7 @@ export const FREE_BLOCK_START = "ln.active&&(()=>{const f=(";
 const FREE_BLOCK =
   `${FREE_BLOCK_START}${bundleFreeFiguresJson()})[t.id];return f&&(0,Dt.jsxs)("div",{className:"vpv-free","data-testid":\`\${o}-\${t.id}-free\`,children:[` +
   `(0,Dt.jsx)("p",{className:"vpv-free-h",children:${js(`Free for our first ${LAUNCH_OFFER.limit}`)}}),` +
-  '(0,Dt.jsxs)("ul",{children:[' +
-  freeRow(js(`${LAUNCH_OFFER.freeMonths} months of the plan`), "f.months", " vpv-fr-yr") + "," +
-  freeRow(js(`${12 + LAUNCH_OFFER.freeMonths} months of support`), js(FREE_SUPPORT)) + "," +
-  freeRow(js("Factory visit"), js(inr(CAB_TRAVEL.amountInr))) +
-  ']}),' +
-  '(0,Dt.jsxs)("p",{className:"vpv-save vpv-save-yr",children:["You save ",(0,Dt.jsx)("b",{children:f.yearSave})," in year one"]}),' +
-  '(0,Dt.jsxs)("p",{className:"vpv-save vpv-save-life",children:["You save ",(0,Dt.jsx)("b",{children:f.lifeSave})]})' +
+  freeList() +
   ']})})()';
 
 /** Under the plan's name: the price block, then the AOAs beside the support block. */
@@ -416,7 +477,10 @@ const NOV21_CARD_TOP =
  */
 const NOV21_PRICE =
   'const ya=e=>{let{plan:t,testPrefix:n,size:r="lg"}=e;const L="lg"===r&&ln.active,' +
-  'b=(0,Dt.jsx)("span",{className:"rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700"+(L?" vpv-off":""),children:ln.label}),' +
+  // 1 Dec 2026: on a card (L) the "Special offer (50% off)" tag is gone from under the plan's name:
+  // the offer is a line of the free list now, so the lines add up to the total. The small
+  // comparison-table price still carries it.
+  'b=L?null:(0,Dt.jsx)("span",{className:"rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700",children:ln.label}),' +
   'm=(0,Dt.jsx)("span",{className:"vpv-pm",children:"/month"}),' +
   'p=(0,Dt.jsxs)("p",{className:L?"vpv-now":("lg"===r?"text-3xl":"text-lg")+" mt-1 font-extrabold text-brand-deep","data-testid":`${n}-launch-price`,children:[mn(ga(t)),m]}),' +
   // the same plan, bought once for life (the Lifetime side of the toggle)
@@ -691,7 +755,7 @@ function buildPatches(): [string, string][] {
   );
   // A pair whose old and new text are now the same (a figure that happens
   // to be back where it started) has nothing to do.
-  return [...final, ...nov21, ...NOV21_SUPPORT, ...NOV22_ORDER].filter(([from, to]) => from !== to);
+  return [...final, ...nov21, ...NOV21_SUPPORT, ...NOV22_ORDER, ...dec01Edits()].filter(([from, to]) => from !== to);
 }
 
 /**

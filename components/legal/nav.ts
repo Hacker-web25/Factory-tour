@@ -64,6 +64,7 @@ export const COMPANY_LINKS: { href: string; label: string }[] = [
   { href: "/assessment", label: "Get started" },
   { href: "/about", label: "About us" },
   { href: "/contact", label: "Contact us" },
+  { href: "/faq", label: "FAQ" },
 ];
 
 /** Every public path, for the sitemap + llms.txt. */

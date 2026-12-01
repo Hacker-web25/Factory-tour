@@ -92,10 +92,11 @@
 .hs-lock>span:nth-child(2){flex:1}
 .hs-ic{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:#eaf2fe;color:var(--brand)}
 .hs-ic--grad{background:linear-gradient(135deg,#0b2a5b,#0b5cff);color:#fff;box-shadow:0 0 0 5px rgba(11,92,255,.1)}
-.hs-switch{flex:none;position:relative;width:40px;height:24px;border-radius:999px;background:#cbd5e1;transition:background .3s;transition-delay:calc(.3s + var(--k) * .08s)}
-.hs-switch::after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:999px;background:#fff;box-shadow:0 2px 4px rgba(0,0,0,.2);transition:transform .3s cubic-bezier(.22,1,.36,1);transition-delay:calc(.3s + var(--k) * .08s)}
-.is-active .hs-switch{background:#10a36a}
-.is-active .hs-switch::after{transform:translateX(16px)}
+/* blue VPV tick: a gradient badge with a soft halo. The default CSS is the finished picture */
+.hs-tick{flex:none;position:relative;display:grid;place-items:center;width:28px;height:28px;border-radius:999px;color:#fff;background:linear-gradient(140deg,#2f7bff,#0b4fe0);box-shadow:0 0 0 4px rgba(11,92,255,.12),0 8px 14px -7px rgba(11,92,255,.65),inset 0 1px 0 rgba(255,255,255,.35)}
+.hs-tick::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:0 0 0 2px rgba(47,123,255,.55);opacity:0;pointer-events:none}
+.hs-tick svg{display:block;overflow:visible}
+.hs-tick path{stroke-dasharray:1;stroke-dashoffset:0}
 /* the right-hand side: one picture, animation, table or video per part */
 .hs-visual{position:relative;align-self:center;width:100%;height:min(640px,calc(100vh - var(--hs-top,64px) - 64px));height:min(640px,calc(100svh - var(--hs-top,64px) - 64px))}
 .hs-vis{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;opacity:0;visibility:hidden;transform:translateY(18px) scale(.985);transition:opacity .3s cubic-bezier(.22,1,.36,1),transform .45s cubic-bezier(.22,1,.36,1),visibility 0s .45s}
@@ -203,10 +204,17 @@
   .hs-flow::before{transform:scaleY(0);transform-origin:top;transition:transform 1.2s cubic-bezier(.65,0,.35,1) .3s}
   .hs-vis.is-active .hs-flow::before{transform:none}
   .hs-sound::after{animation:hs-ring 2.2s ease-out infinite}
+  .hs-tick{opacity:0;transform:scale(.4)}
+  .hs-tick path{stroke-dashoffset:1}
+  .is-active .hs-tick{opacity:1;transform:none;animation:hs-tick-pop .62s cubic-bezier(.34,1.56,.64,1) both;animation-delay:calc(.42s + var(--k,0) * .14s)}
+  .is-active .hs-tick path{stroke-dashoffset:0;transition:stroke-dashoffset .42s cubic-bezier(.65,0,.35,1);transition-delay:calc(.62s + var(--k,0) * .14s)}
+  .is-active .hs-tick::after{animation:hs-tick-ring .9s cubic-bezier(.22,1,.36,1) both;animation-delay:calc(.62s + var(--k,0) * .14s)}
 }
+@keyframes hs-tick-pop{0%{opacity:0;transform:scale(.4)}100%{opacity:1;transform:scale(1)}}
+@keyframes hs-tick-ring{0%{opacity:.85;transform:scale(1)}100%{opacity:0;transform:scale(1.9)}}
 @keyframes hs-ring{0%{opacity:.9;transform:scale(1)}70%,100%{opacity:0;transform:scale(1.28,1.7)}}
 @media (prefers-reduced-motion:reduce){
-  .hs-part,.hs-w>span,.hs-in,.hs-switch,.hs-switch::after,.hs-vis,.hs-glow,.hs-pop{transition:none!important}
+  .hs-part,.hs-w>span,.hs-in,.hs-vis,.hs-glow,.hs-pop{transition:none!important}
   .hs-cue span::after{animation:none}
 }
 /* opening line: navy statement, red follow-up, hand-drawn underline */

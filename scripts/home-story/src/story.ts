@@ -178,7 +178,7 @@ export function mount(host: HTMLElement): () => void {
               [icon.timer, "Control link expiry time"],
               [icon.device, "Limit device access"],
               [icon.key, "Password protected link"],
-            ].map(([ic, t], k) => `<li class="hs-lock hs-in" style="--d:${6 + k}"><span class="hs-ic">${svg(ic, 18)}</span><span><b>${t}</b></span><i class="hs-switch" style="--k:${k}"></i></li>`).join("")}
+            ].map(([ic, t], k) => `<li class="hs-lock hs-in" style="--d:${6 + k}"><span class="hs-ic">${svg(ic, 18)}</span><span><b>${t}</b></span><i class="hs-tick" style="--k:${k}" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path pathLength="1" d="M6.5 12.6l3.7 3.7 7.3-7.8"/></svg></i></li>`).join("")}
           </ul>
         </article>
 
@@ -187,8 +187,8 @@ export function mount(host: HTMLElement): () => void {
           <h2 class="hs-h2 hs-h2--how"><span class="hs-sent">${words("We shoot it.")}</span> <span class="hs-sent">${words("You share it.", 3)}</span> <span class="hs-sent">${words("Buyers walk through it.", 6)}</span></h2>
           <p class="hs-body hs-in" style="--d:5">One link opens your whole factory, on any screen, with no travel on either side.</p>
           <div class="hs-ctas hs-in" style="--d:7">
-            <a class="hs-link hs-link--keep" href="/how-it-works" data-testid="home-story-how">See it in detail ${arrow}</a>
-            <a class="hs-link hs-link--keep" href="/demo" data-testid="home-story-demo-link">Try the live demo ${arrow}</a>
+            <a class="hs-link hs-link--keep" href="/how-it-works" data-testid="home-story-how">How it works in detail ${arrow}</a>
+            <a class="hs-link hs-link--keep" href="/demo" data-testid="home-story-demo-link">See VPV Demo ${arrow}</a>
           </div>
         </article>
 
