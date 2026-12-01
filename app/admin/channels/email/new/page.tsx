@@ -25,6 +25,7 @@ import {
 } from "@/lib/emailImport";
 import { couponExpiry, emailTemplate, formatIst } from "@/lib/emailCampaign";
 import { NotOwner } from "@/components/admin/channelBits";
+import { LandingPicker } from "@/components/admin/LandingPicker";
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
@@ -293,11 +294,10 @@ export default function NewEmailCampaignPage() {
                 <input type="datetime-local" value={sentAt} onChange={(e) => setSentAt(e.target.value)} className={field} />
                 <span className="mt-1 block text-[12px] text-vpv-muted">The coupon&rsquo;s days are counted from this moment.</span>
               </label>
-              <label className="block">
+              <div className="sm:col-span-2">
                 <span className="mb-1.5 block text-[13px] font-medium text-vpv-ink">Where the links land</span>
-                <input value={destination} onChange={(e) => setDestination(e.target.value)} className={field} />
-                <span className="mt-1 block text-[12px] text-vpv-muted">A page on myvpv.com, like / or /demo.</span>
-              </label>
+                <LandingPicker value={destination} onChange={setDestination} idPrefix="email" />
+              </div>
             </div>
           </section>
 

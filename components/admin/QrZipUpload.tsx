@@ -13,6 +13,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { FOLDER_CHANNELS } from "@/lib/campaignFolders";
+import { LandingPicker } from "@/components/admin/LandingPicker";
 import {
   MAX_ZIP_PEOPLE,
   campaignNameFromZip,
@@ -285,14 +286,10 @@ export function QrZipUpload({ defaultChannel = "pamphlet" }: { defaultChannel?: 
                 className="w-full rounded-lg border border-vpv-line px-3 py-2 text-[14px]"
               />
             </label>
-            <label className="block">
+            <div className="sm:col-span-2">
               <span className="mb-1.5 block text-[13px] font-medium text-vpv-ink">Where the codes land</span>
-              <input
-                value={destination}
-                onChange={(e) => setDestination(e.target.value)}
-                className="w-full rounded-lg border border-vpv-line px-3 py-2 text-[14px]"
-              />
-            </label>
+              <LandingPicker value={destination} onChange={setDestination} idPrefix="zip-upload" />
+            </div>
           </div>
 
           <button
