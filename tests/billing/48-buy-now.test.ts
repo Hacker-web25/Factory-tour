@@ -442,7 +442,18 @@ describe("the Get MyVPV button on each plan card", () => {
     assert.ok(!String(PLAN_BILLING_CSS).includes(".vpv-bn"), "and so are its styles");
   });
 
-  it("follows the Annually / Lifetime switch", () => {
+  it("labels the switch \"Annual License for MD\" and \"Lifetime License for MD\" (1 Dec 2026), here and in the funnel", async () => {
+    const js = String(PLAN_BILLING_SCRIPT);
+    assert.ok(js.includes("Annual License for MD") && js.includes("Lifetime License for MD"));
+    assert.ok(!js.includes(">Annually<") && !js.includes(">Lifetime <"), "the old one-word labels are gone");
+    assert.ok(js.includes("Pay once"), "the Pay once chip stays");
+    const fs = await import("node:fs");
+    const funnel = fs.readFileSync("components/funnel/BillingSwitch.tsx", "utf8");
+    assert.ok(funnel.includes("Annual License for MD") && funnel.includes("Lifetime License for MD"));
+    assert.ok(!/^\s+Annually\s*$/m.test(funnel), "the funnel's switch says the same");
+  });
+
+  it("follows the Annual / Lifetime switch", () => {
     const js = String(PLAN_BILLING_SCRIPT);
     assert.ok(/querySelectorAll\("\.vpv-pc-buy"\)/.test(js), "paint() updates every button's link");
     assert.ok(js.includes('"&billing="'), "the billing mode is part of the link");
