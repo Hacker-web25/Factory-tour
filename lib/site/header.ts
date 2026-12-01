@@ -10,7 +10,10 @@
  * render the markup, styles and behaviour below, so the menu is identical
  * everywhere:
  *
- *   Home · Demo · Why VPV · How it works · Plans · Case studies · FAQ · About us · Sign in
+ *   Home · Demo · Why VPV · How it works · Plans · Case studies · Sign in
+ *
+ * FAQ and About us left the top bar on 1 Dec 2026 to keep it light; they sit in
+ * the footer of every page (and stay in the phone menu, which is a list, not a bar).
  *
  * Behaviour (plain JS, no framework, so the static shell can run it):
  *   • sticky at the top of the page;
@@ -30,6 +33,10 @@ export const SITE_NAV: { href: string; label: string }[] = [
   { href: "/how-it-works", label: "How it works" },
   { href: "/plans", label: "Plans" },
   { href: "/case-studies", label: "Case studies" },
+];
+
+/** Also in the phone menu, below the bar's links; in the footer for everyone. */
+export const SITE_NAV_MOBILE_MORE: { href: string; label: string }[] = [
   { href: "/faq", label: "FAQ" },
   { href: "/about", label: "About us" },
 ];
@@ -60,7 +67,7 @@ export function siteHeaderInner(path: string): string {
     `<svg class="vh-i-open" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>` +
     `<svg class="vh-i-close" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>` +
     `</button></div></div>` +
-    `<nav class="vh-mobile" id="vh-mobile" aria-label="Mobile">${SITE_NAV.map(link("vh-mlink")).join("")}` +
+    `<nav class="vh-mobile" id="vh-mobile" aria-label="Mobile">${[...SITE_NAV, ...SITE_NAV_MOBILE_MORE].map(link("vh-mlink")).join("")}` +
     `<a class="vh-mlink vh-msignin" href="${SIGN_IN_HREF}">Sign in</a></nav>`
   );
 }

@@ -125,9 +125,47 @@ describe("the plan cards on the marketing site (22 Nov 2026)", () => {
     assert.equal(FREE_FIGURES.white_glove.lifeSave, "₹7,73,305");
     assert.ok(bundle.includes('className:"vpv-free"'));
     assert.ok(bundle.includes("Free for our first 20"));
-    assert.ok(bundle.includes("3 months of the plan") && bundle.includes("15 months of support") && bundle.includes("Factory visit"));
+    assert.ok(bundle.includes("3 months of the plan") && bundle.includes("15 months of support") && bundle.includes("Factory Visit "));
     assert.ok(bundle.includes('ln.active&&(()=>{const f='), "only while the offer runs");
     assert.match(home, /html\.vpv-life \.vpv-save-yr,html\.vpv-life \.vpv-fr-yr\{display:none\}/, "lifetime hides the yearly-only lines");
+  });
+
+  it("adds up: the lines of the free list are the total, and the total is on the right (1 Dec 2026)", async () => {
+    const { FREE_FIGURES } = await import("@/lib/site/bundleData");
+    const { SITE_PLANS, SITE_PLAN_ORDER, SUPPORT_MONTHLY_INR, LAUNCH_OFFER } = await import("@/lib/pricing");
+    const { CAB_TRAVEL } = await import("@/lib/logistics");
+    const rupees = (v: string) => Number(v.replace(/[^\d]/g, ""));
+    for (const id of SITE_PLAN_ORDER) {
+      const f = FREE_FIGURES[id];
+      const support = SUPPORT_MONTHLY_INR * (12 + LAUNCH_OFFER.freeMonths);
+      // yearly: the 50% off + the 3 free months + the support + the factory visit
+      assert.equal(rupees(f.yearOff) + rupees(f.months) + support + CAB_TRAVEL.amountInr, rupees(f.yearSave), `${id}: yearly lines add up`);
+      // lifetime: the 50% off + the support + the factory visit (those months are support, already counted)
+      assert.equal(rupees(f.lifeOff) + support + CAB_TRAVEL.amountInr, rupees(f.lifeSave), `${id}: lifetime lines add up`);
+      assert.equal(rupees(f.yearOff), SITE_PLANS[id].regularInr - SITE_PLANS[id].priceInr, `${id}: the yearly offer line is the 50%`);
+      assert.equal(rupees(f.lifeOff), SITE_PLANS[id].regularLifetimeInr - SITE_PLANS[id].lifetimeInr, `${id}: the lifetime offer line is the 50%`);
+    }
+    // the offer is a line of the list, with an amount and OFF, on each side of the toggle
+    assert.ok(bundle.includes('className:"vpv-fr vpv-fr-off vpv-fr-yr"') && bundle.includes('className:"vpv-fr vpv-fr-off vpv-fr-life"'));
+    assert.ok(bundle.includes("children:f.yearOff") && bundle.includes("children:f.lifeOff"));
+    // the total: words left, the amount alone on the right (no amount inside the sentence any more)
+    assert.ok(bundle.includes('children:[(0,Dt.jsx)("span",{children:"You save in year one"}),(0,Dt.jsx)("b",{children:f.yearSave})]'));
+    assert.ok(bundle.includes('children:[(0,Dt.jsx)("span",{children:"You save"}),(0,Dt.jsx)("b",{children:f.lifeSave})]'));
+    assert.ok(!bundle.includes('"You save ",(0,Dt.jsx)("b",{children:f.yearSave})'), "the old sentence with the amount in the middle is gone");
+    assert.match(home, /\.vpv-save\{display:flex;[^}]*justify-content:space-between/, "the total is laid out words-left, amount-right");
+    assert.match(home, /html\.vpv-life \.vpv-fr-life\{display:grid\}/, "the lifetime offer line shows only on the lifetime side");
+  });
+
+  it("names the factory visit's reach, smaller, in brackets (1 Dec 2026)", () => {
+    assert.ok(bundle.includes('"Factory Visit ",(0,Dt.jsx)("small",{className:"vpv-fr-n",children:"(Applicable for Delhi NCR)"})'));
+    assert.ok(!bundle.includes('children:"Factory visit"'));
+    assert.match(home, /\.vpv-fr-n\{[^}]*font-size:\.75em/, "the bracket is set smaller than the label");
+  });
+
+  it("no longer tags the offer under the plan's name on a card, only in the small table price (1 Dec 2026)", () => {
+    assert.ok(bundle.includes('b=L?null:(0,Dt.jsx)("span",{className:"rounded-full bg-emerald-50'), "the tag is not drawn on a card");
+    assert.ok(!bundle.includes('+(L?" vpv-off":"")'), "no card tag class is left");
+    assert.ok(bundle.includes("Special offer (50% off)"), "the offer's label still exists, for the list's first line");
   });
 
   it("keeps the founding block's code but does not show it", async () => {

@@ -46,7 +46,7 @@ import { PLAN_ROWS } from "@/lib/site/bundleData";
 import { PLAN_BILLING_CSS, PLAN_BILLING_SCRIPT } from "@/lib/site/planBilling";
 
 const SITE = "https://myvpv.com";
-const JS_SRC = "/static/js/main.b1cbd1b3.js";
+const JS_SRC = "/static/js/main.3bb78762.js";
 const CSS_HREF = "/static/css/main.cceb61ff.css";
 /** Brand blue, taken from .btn-primary in the build's stylesheet. */
 const BRAND = "#0b5cff";
@@ -93,9 +93,13 @@ const PLAN_CARD_CSS = [
   ".vpv-fr-l{font-weight:700;color:#0b2a5b}",
   ".vpv-fr-w{font-weight:700;color:#64748b;text-decoration:line-through;text-decoration-color:#e11d2e;text-decoration-thickness:2px;font-variant-numeric:tabular-nums}",
   ".vpv-fr-f{font-size:.75rem;font-weight:900;letter-spacing:.06em;color:#16a34a}",
-  ".vpv-save{margin:.55rem 0 0;padding-top:.5rem;border-top:1px dashed #BBE5C9;font-size:.875rem;font-weight:600;color:#166534}",
-  ".vpv-save b{font-size:1.125rem;font-weight:800;letter-spacing:-.01em;color:#15803d;font-variant-numeric:tabular-nums}",
-  ".vpv-save-life{display:none}html.vpv-life .vpv-save-life{display:block}html.vpv-life .vpv-save-yr,html.vpv-life .vpv-fr-yr{display:none}",
+  // 1 Dec 2026: the bracket after "Factory Visit" is smaller and quieter than the label; the offer line's
+  // amount is a discount, so it carries "OFF" where the others carry "FREE" (same green).
+  ".vpv-fr-n{display:inline-block;margin-left:.2em;font-size:.75em;font-weight:600;letter-spacing:0;white-space:nowrap;color:#64748b}",
+  // the total is a bill's last line: the words on the left, the amount alone on the right, under the same column as the FREE tags
+  ".vpv-save{display:flex;align-items:baseline;justify-content:space-between;gap:.75rem;margin:.55rem 0 0;padding-top:.5rem;border-top:1px dashed #BBE5C9;font-size:.875rem;font-weight:700;color:#166534}",
+  ".vpv-save b{margin-left:auto;font-size:1.125rem;font-weight:800;letter-spacing:-.01em;color:#15803d;font-variant-numeric:tabular-nums;white-space:nowrap}",
+  ".vpv-save-life,.vpv-fr-life{display:none}html.vpv-life .vpv-save-life{display:flex}html.vpv-life .vpv-fr-life{display:grid}html.vpv-life .vpv-save-yr,html.vpv-life .vpv-fr-yr{display:none}",
   ".vpv-pc-gold .vpv-free{background:linear-gradient(180deg,#FFFBEB,#FFFDF5);box-shadow:inset 0 0 0 1px #F1DFA8}",
   ".vpv-pc-gold .vpv-save{border-top-color:#EAD28F}",
   "@media (max-width:480px){.vpv-free{padding:.6rem .65rem .65rem}.vpv-fr{font-size:.78rem;gap:.35rem}.vpv-fr-f{font-size:.6875rem}}",
