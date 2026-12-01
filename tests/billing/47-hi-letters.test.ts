@@ -29,7 +29,7 @@ const LIST = [
 describe("personal letters: list → codes → scan → print pack", () => {
   let w: World;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let people: any, pack: any, hiRoute: any;
+  let people: any, pack: any, hiRoute: any, letters: any, folderRoute: any;
   let owner: string;
 
   before(async () => {
@@ -38,9 +38,13 @@ describe("personal letters: list → codes → scan → print pack", () => {
     await w.raw.exec(fs.readFileSync(path.join(process.cwd(), "supabase/hi_links.sql"), "utf8"));
     // Print runs, the print number and the phone / e-mail columns: the world loads only analytics.sql.
     await w.raw.exec(fs.readFileSync(path.join(process.cwd(), "supabase/campaign_folders.sql"), "utf8"));
+    // The follow-up columns the campaign page reads.
+    await w.raw.exec(fs.readFileSync(path.join(process.cwd(), "supabase/campaign_outreach.sql"), "utf8"));
     people = await import("@/app/api/admin/marketing/people/route");
     pack = await import("@/app/api/admin/marketing/people/pack/route");
     hiRoute = await import("@/app/hi/[slug]/route");
+    letters = await import("@/app/api/admin/marketing/people/letters/route");
+    folderRoute = await import("@/app/api/admin/marketing/folders/[slug]/route");
   });
   after(async () => w.reset?.());
   beforeEach(async () => {
@@ -191,6 +195,83 @@ describe("personal letters: list → codes → scan → print pack", () => {
       assert.deepEqual(rows.map((l) => l.split(",")[0]), ["1", "2", "3", "4"]);
       assert.ok(rows[3]!.includes(b.body.rows[0].url));
       assert.equal(Object.keys(files).filter((n) => n.startsWith("png/")).length, 4);
+    });
+    describe("made from inside the campaign page", () => {
+      // The page sends what it read from the Excel / CSV file, already split into people.
+      const FILE_PEOPLE = [
+        { name: "Dr. Rajesh Kumar Sharma", company: "Sharma Forge", greeting: "Rajesh", phone: "+91 98765-43210", email: "Raj@Sharma.in" },
+        { name: "Aryan Kapoor", company: "Kapoor Pumps" },
+        { name: "  ", company: "nobody" },
+        { name: "Meera Shah", phone: "not a phone", email: "nope" },
+      ];
+      const asPeople = (list: unknown[]) => make(undefined as unknown as string, { people: list, folderSlug: "ggn-nov26", campaign: undefined });
+
+      it("takes the people as data, cleans them like typed text, and files them under the campaign", async () => {
+        await run();
+        const { res, body } = await asPeople(FILE_PEOPLE);
+        assert.equal(res.status, 200);
+        assert.equal(body.count, 3, "the row with no name is left out");
+        assert.deepEqual(body.rows.map((r: { seq: number }) => r.seq), [1, 2, 3]);
+        const raj = body.rows[0];
+        assert.equal(raj.phone, "+919876543210");
+        assert.equal(raj.email, "raj@sharma.in");
+        assert.equal(body.rows[2].phone, null, "a value that is not a phone number is not kept as one");
+        const rows = await w.q(`select c.code, c.folder_id, f.slug, c.print_seq from public.campaign_codes c join public.campaign_folders f on f.id = c.folder_id order by c.print_seq`);
+        assert.equal(rows.length, 3, "every code is already in the campaign: nothing to upload back");
+        assert.ok(rows.every((r: { slug: string }) => r.slug === "ggn-nov26"));
+      });
+
+      it("a scan of a code made there counts for that campaign straight away", async () => {
+        await run();
+        const { body } = await asPeople(FILE_PEOPLE);
+        const aryan = body.rows[1];
+        const out = await scan(aryan.url.split("/hi/")[1]!);
+        assert.equal(out.status, 302);
+        const detail = await w.readJson(
+          await folderRoute.GET(w.request("/api/admin/marketing/folders/ggn-nov26", { method: "GET", as: owner }), {
+            params: { slug: "ggn-nov26" },
+          })
+        );
+        assert.equal(detail.ok, true);
+        assert.equal(detail.detail.roster.length, 3);
+        assert.equal(detail.detail.stat.scannedCodes, 1, "one person opened theirs");
+        const opened = detail.detail.roster.find((p: { code: string }) => p.code === aryan.code);
+        assert.ok(opened, "the person is on the campaign's list");
+      });
+
+      it("hands the people of a campaign back in print order, for the zip", async () => {
+        await run();
+        await asPeople(FILE_PEOPLE);
+        const res = await letters.GET(w.request("/api/admin/marketing/people/letters?folder=ggn-nov26", { method: "GET", as: owner }));
+        assert.equal(res.status, 200);
+        const d = await w.readJson(res);
+        assert.equal(d.name, "Gurugram Nov 26");
+        assert.deepEqual(d.rows.map((r: { name: string }) => r.name), ["Dr. Rajesh Kumar Sharma", "Aryan Kapoor", "Meera Shah"]);
+        assert.deepEqual(d.rows.map((r: { seq: number }) => r.seq), [1, 2, 3]);
+        assert.equal(d.rows[0].greeting, "Rajesh");
+      });
+
+      it("says so when a campaign has nobody yet, and is for the owner only", async () => {
+        await run();
+        const empty = await letters.GET(w.request("/api/admin/marketing/people/letters?folder=ggn-nov26", { method: "GET", as: owner }));
+        assert.equal(empty.status, 404);
+        const nobody = await w.seedUser({ email: "rep@vpv.in", role: "presenter" });
+        const denied = await letters.GET(w.request("/api/admin/marketing/people/letters?folder=ggn-nov26", { method: "GET", as: nobody }));
+        assert.equal(denied.status, 403);
+        const none = await letters.GET(w.request("/api/admin/marketing/people/letters", { method: "GET", as: owner }));
+        assert.equal(none.status, 400);
+      });
+
+      it("every code in a batch is different from every other code, ignoring case", async () => {
+        await run();
+        const first = await asPeople([{ name: "Aryan Kapoor" }]);
+        const taken = first.body.rows[0].code as string;
+        const more = await asPeople(Array.from({ length: 60 }, (_, i) => ({ name: `Person ${i}` })));
+        assert.equal(more.res.status, 200);
+        const codes = (await w.q(`select upper(code) as c from public.campaign_codes`)).map((r: { c: string }) => r.c);
+        assert.equal(new Set(codes).size, codes.length);
+        assert.ok(codes.includes(taken.toUpperCase()));
+      });
     });
   });
 

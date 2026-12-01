@@ -19,7 +19,6 @@
 import { clean, fail, json, readJson } from "@/lib/server/billingGuard";
 import { ownerGuard, isMissingColumn } from "@/lib/server/ownerGuard";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { syncLink2Qr, type Link2QrSyncResult } from "@/lib/server/link2qrSync";
 import {
   folderDetail,
   isDeliveryState,
@@ -55,6 +54,7 @@ export async function GET(req: Request, { params }: { params: { slug: string } }
 
   const slug = clean(params.slug, 60);
   if (!slug) return fail(400, "bad_slug");
+  const t0 = Date.now();
 
   const found = await loadFolder(sb, slug);
   if (found.error) {
@@ -80,10 +80,10 @@ export async function GET(req: Request, { params }: { params: { slug: string } }
   }
   const codes = codesQ.rows;
 
-  // Letters printed by LINK-2-QR are scanned there, not here: bring those scans
-  // in first (short budget, never fails the page). See lib/link2qr.ts.
-  let link2qr: Link2QrSyncResult | null = null;
-  if (codes.length && folder.channel !== "email") link2qr = await syncLink2Qr(sb, { budgetMs: 8_000 });
+  // Letters printed by LINK-2-QR are scanned there, not here. The page asks for
+  // those scans to be copied in AFTER it has drawn (POST /api/admin/marketing/link2qr),
+  // because that server sleeps when idle and waiting for it here made every
+  // campaign take ten seconds or more to open. See lib/link2qr.ts.
 
   // A campaign with no codes yet is a real state, not an error: it has been
   // named and the codes are made next.
@@ -102,12 +102,13 @@ export async function GET(req: Request, { params }: { params: { slug: string } }
   if (!loaded.ok) return fail(500, "read_failed", loaded.error.message);
   const { scans, visitors, events, leads, orders, truncated } = loaded.bundle;
 
-  return json({
+  const res = json({
     ok: true,
     truncated,
-    link2qr,
     detail: folderDetail({ folder, codes, scans, visitors, events, leads, orders }),
   });
+  res.headers.set("Server-Timing", `total;dur=${Date.now() - t0}`);
+  return res;
 }
 
 export async function PATCH(req: Request, { params }: { params: { slug: string } }) {

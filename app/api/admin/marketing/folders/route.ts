@@ -13,7 +13,6 @@
  */
 
 import { clean, fail, json, readJson } from "@/lib/server/billingGuard";
-import { syncLink2Qr } from "@/lib/server/link2qrSync";
 import { ownerGuard, isMissingColumn } from "@/lib/server/ownerGuard";
 import { isSafePath } from "@/lib/analytics/attribution";
 import {
@@ -45,29 +44,31 @@ export async function GET(req: Request) {
   if ("error" in g) return g.error;
   const { sb } = g;
 
-  const folders = await sb
-    .from("campaign_folders")
-    .select(FOLDER_COLS)
-    .order("created_at", { ascending: false })
-    .limit(2_000);
+  const t0 = Date.now();
+  // The campaigns and their people do not depend on each other, so they are
+  // asked for together. (Everything here used to be one question after another,
+  // and each round trip to the database is the slow part, not the work.)
+  //
+  // Everything the rollup needs, and nothing it does not: no page events
+  // here, so the list stays a handful of cheap reads however much has been
+  // browsed. Paged, because one request returns at most ~1,000 rows.
+  const [folders, codesQ] = await Promise.all([
+    sb.from("campaign_folders").select(FOLDER_COLS).order("created_at", { ascending: false }).limit(2_000),
+    pageAll<FolderCodeRow>((from, to) =>
+      sb
+        .from("campaign_codes")
+        .select(CODE_COLS)
+        .not("folder_id", "is", null)
+        .order("code", { ascending: true })
+        .range(from, to)
+    ),
+  ]);
   if (folders.error) {
     if (isMissingColumn(folders.error) || /campaign_folders/.test(folders.error.message)) {
       return json({ ok: true, needsMigration: true, hint: MIGRATION, folders: [] });
     }
     return fail(500, "read_failed", folders.error.message);
   }
-
-  // Everything the rollup needs, and nothing it does not: no page events
-  // here, so the list stays a handful of cheap reads however much has been
-  // browsed. Paged, because one request returns at most ~1,000 rows.
-  const codesQ = await pageAll<FolderCodeRow>((from, to) =>
-    sb
-      .from("campaign_codes")
-      .select(CODE_COLS)
-      .not("folder_id", "is", null)
-      .order("code", { ascending: true })
-      .range(from, to)
-  );
   if (codesQ.error) {
     if (isMissingColumn(codesQ.error)) {
       return json({ ok: true, needsMigration: true, hint: MIGRATION, folders: [] });
@@ -75,8 +76,9 @@ export async function GET(req: Request) {
     return fail(500, "read_failed", codesQ.error.message);
   }
 
-  // Scans of LINK-2-QR letters live in LINK-2-QR until copied (lib/link2qr.ts).
-  if (codesQ.rows.length) await syncLink2Qr(sb, { budgetMs: 8_000 });
+  // Scans from LINK-2-QR letters are copied in by the page afterwards (see
+  // /api/admin/marketing/link2qr). Waiting for that server here, which sleeps
+  // when idle, is what used to make this list take ten seconds or more.
 
   const loaded = await loadCampaignBundle<FolderLeadRow, OrderRow>(
     sb,
@@ -99,7 +101,9 @@ export async function GET(req: Request) {
     visitors: loaded.bundle.visitors,
   });
 
-  return json({ ok: true, folders: rows, truncated: loaded.bundle.truncated });
+  const res = json({ ok: true, folders: rows, truncated: loaded.bundle.truncated });
+  res.headers.set("Server-Timing", `total;dur=${Date.now() - t0}`);
+  return res;
 }
 
 export async function POST(req: Request) {

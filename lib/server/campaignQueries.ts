@@ -86,16 +86,44 @@ export async function pageAll<T>(
   return { rows, error: null, truncated: true };
 }
 
-/** Run one `in (...)` query over a long list, a chunk at a time, each paged. */
+/** How many requests to the database may be in flight at once for one list. */
+const PARALLEL = 4;
+
+/**
+ * Run one `in (...)` query over a long list, a chunk at a time, each paged.
+ *
+ * The chunks are independent, so several go out together. Every round trip
+ * to the database has a fixed cost, and a campaign of 2,000 people is ten
+ * chunks per table: asked one after another that is ten waits; four at a
+ * time it is three. Rows come back in chunk order, so the result is the same
+ * as if they had been asked one by one.
+ */
 export async function inChunks<T>(
   values: string[],
   build: (slice: string[], from: number, to: number) => PromiseLike<Page>
 ): Promise<{ rows: T[]; error: Err; truncated: boolean }> {
+  const slices: string[][] = [];
+  for (let i = 0; i < values.length; i += CHUNK) slices.push(values.slice(i, i + CHUNK));
+
+  const results: ({ rows: T[]; error: Err; truncated: boolean } | undefined)[] = new Array(slices.length);
+  let next = 0;
+  let failed = false;
+  const worker = async () => {
+    while (!failed) {
+      const at = next++;
+      if (at >= slices.length) return;
+      const slice = slices[at]!;
+      const r = await pageAll<T>((from, to) => build(slice, from, to));
+      results[at] = r;
+      if (r.error) failed = true;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(PARALLEL, slices.length) }, worker));
+
   const rows: T[] = [];
   let truncated = false;
-  for (let i = 0; i < values.length; i += CHUNK) {
-    const slice = values.slice(i, i + CHUNK);
-    const r = await pageAll<T>((from, to) => build(slice, from, to));
+  for (const r of results) {
+    if (!r) continue;
     if (r.error) return { rows, error: r.error, truncated };
     rows.push(...r.rows);
     truncated = truncated || r.truncated;
@@ -132,29 +160,44 @@ export async function loadCampaignBundle<L extends FolderLeadRow, O extends Orde
   const note = (t: boolean) => {
     truncated = truncated || t;
   };
+  const none = <R,>() => ({ rows: [] as R[], error: null as Err, truncated: false });
 
-  const scansQ = await inChunks<FolderScanRow>(codeList, (slice, from, to) =>
-    sb
-      .from("campaign_scans")
-      .select(SCAN_COLS)
-      .in("code", slice)
-      .order("created_at", { ascending: true })
-      .order("id", { ascending: true })
-      .range(from, to)
-  );
+  /* Round 1: three questions that need nothing from each other. */
+  const [scansQ, firstTouchQ, byCode] = await Promise.all([
+    inChunks<FolderScanRow>(codeList, (slice, from, to) =>
+      sb
+        .from("campaign_scans")
+        .select(SCAN_COLS)
+        .in("code", slice)
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to)
+    ),
+    inChunks<FolderVisitorRow>(codeList, (slice, from, to) =>
+      sb
+        .from("site_visitors")
+        .select(VISITOR_COLS)
+        .in("first_code", slice)
+        .order("visitor_id", { ascending: true })
+        .range(from, to)
+    ),
+    /* Leads: the ones that name a code, and the ones left by any browser that
+       scanned one. Two ways in; the report keeps the furthest-along of them. */
+    inChunks<L>(codeList, (slice, from, to) =>
+      sb
+        .from("funnel_leads")
+        .select(opts.leadCols)
+        .in("campaign_code", slice)
+        .order("created_at", { ascending: true })
+        .range(from, to)
+    ),
+  ]);
   if (scansQ.error) return { ok: false, error: scansQ.error };
-  note(scansQ.truncated);
-
-  const firstTouchQ = await inChunks<FolderVisitorRow>(codeList, (slice, from, to) =>
-    sb
-      .from("site_visitors")
-      .select(VISITOR_COLS)
-      .in("first_code", slice)
-      .order("visitor_id", { ascending: true })
-      .range(from, to)
-  );
   if (firstTouchQ.error) return { ok: false, error: firstTouchQ.error };
+  if (byCode.error) return { ok: false, error: byCode.error };
+  note(scansQ.truncated);
   note(firstTouchQ.truncated);
+  note(byCode.truncated);
 
   // Everyone who belongs to these codes: they landed on one, or they scanned
   // one later having arrived some other way first. Robots are not people.
@@ -164,60 +207,48 @@ export async function loadCampaignBundle<L extends FolderLeadRow, O extends Orde
 
   const known = new Set(firstTouchQ.rows.map((v) => v.visitor_id));
   const missing = ids.filter((id) => !known.has(id));
-  const extraQ = missing.length
-    ? await inChunks<FolderVisitorRow>(missing, (slice, from, to) =>
-        sb
-          .from("site_visitors")
-          .select(VISITOR_COLS)
-          .in("visitor_id", slice)
-          .order("visitor_id", { ascending: true })
-          .range(from, to)
-      )
-    : { rows: [] as FolderVisitorRow[], error: null as Err, truncated: false };
+
+  /* Round 2: what the visitors found in round 1 lead to. Again together. */
+  const [extraQ, eventsQ, byVisitor] = await Promise.all([
+    missing.length
+      ? inChunks<FolderVisitorRow>(missing, (slice, from, to) =>
+          sb
+            .from("site_visitors")
+            .select(VISITOR_COLS)
+            .in("visitor_id", slice)
+            .order("visitor_id", { ascending: true })
+            .range(from, to)
+        )
+      : Promise.resolve(none<FolderVisitorRow>()),
+    opts.events && ids.length
+      ? inChunks<FolderEventRow>(ids, (slice, from, to) =>
+          sb
+            .from("site_events")
+            .select(EVENT_COLS)
+            .in("visitor_id", slice)
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true })
+            .range(from, to)
+        )
+      : Promise.resolve(none<FolderEventRow>()),
+    ids.length
+      ? inChunks<L>(ids, (slice, from, to) =>
+          sb
+            .from("funnel_leads")
+            .select(opts.leadCols)
+            .in("visitor_id", slice)
+            .order("created_at", { ascending: true })
+            .range(from, to)
+        )
+      : Promise.resolve(none<L>()),
+  ]);
   if (extraQ.error) return { ok: false, error: extraQ.error };
-  note(extraQ.truncated);
-
-  let events: FolderEventRow[] = [];
-  if (opts.events && ids.length) {
-    const eventsQ = await inChunks<FolderEventRow>(ids, (slice, from, to) =>
-      sb
-        .from("site_events")
-        .select(EVENT_COLS)
-        .in("visitor_id", slice)
-        .order("created_at", { ascending: true })
-        .order("id", { ascending: true })
-        .range(from, to)
-    );
-    if (eventsQ.error) return { ok: false, error: eventsQ.error };
-    note(eventsQ.truncated);
-    events = eventsQ.rows;
-  }
-
-  /* Leads: the ones that name a code, and the ones left by any browser that
-     scanned one. Two ways in; the report keeps the furthest-along of them. */
-  const byCode = await inChunks<L>(codeList, (slice, from, to) =>
-    sb
-      .from("funnel_leads")
-      .select(opts.leadCols)
-      .in("campaign_code", slice)
-      .order("created_at", { ascending: true })
-      .range(from, to)
-  );
-  if (byCode.error) return { ok: false, error: byCode.error };
-  note(byCode.truncated);
-
-  const byVisitor = ids.length
-    ? await inChunks<L>(ids, (slice, from, to) =>
-        sb
-          .from("funnel_leads")
-          .select(opts.leadCols)
-          .in("visitor_id", slice)
-          .order("created_at", { ascending: true })
-          .range(from, to)
-      )
-    : { rows: [] as L[], error: null as Err, truncated: false };
+  if (eventsQ.error) return { ok: false, error: eventsQ.error };
   if (byVisitor.error) return { ok: false, error: byVisitor.error };
+  note(extraQ.truncated);
+  note(eventsQ.truncated);
   note(byVisitor.truncated);
+  const events: FolderEventRow[] = eventsQ.rows;
 
   // The same lead can arrive by both doors. Keep one of each.
   const leads: L[] = [];
@@ -230,6 +261,7 @@ export async function loadCampaignBundle<L extends FolderLeadRow, O extends Orde
     leads.push(l);
   }
 
+  /* Round 3: the orders those leads point at. */
   const orderIds = [...new Set(leads.map((l) => l.order_id).filter((v): v is string => !!v))];
   const ordersQ = orderIds.length
     ? await inChunks<O>(orderIds, (slice, from, to) =>
@@ -240,7 +272,7 @@ export async function loadCampaignBundle<L extends FolderLeadRow, O extends Orde
           .order("id", { ascending: true })
           .range(from, to)
       )
-    : { rows: [] as O[], error: null as Err, truncated: false };
+    : none<O>();
   if (ordersQ.error) return { ok: false, error: ordersQ.error };
   note(ordersQ.truncated);
 
